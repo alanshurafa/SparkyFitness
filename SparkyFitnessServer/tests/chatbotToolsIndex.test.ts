@@ -74,6 +74,7 @@ const EXPECTED_TOOLS = [
   'sparky_scan_label',
   'sparky_search_exercises',
   'sparky_search_foods',
+  'sparky_sync_garmin',
 ].sort();
 
 // The 'core' profile (used for Ollama and other small/local models): the

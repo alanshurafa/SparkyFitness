@@ -2497,10 +2497,22 @@ describe('sparky_search_exercises', () => {
 });
 
 describe('sparky_get_exercise_diary', () => {
-  it('lets a single date override the range and wraps entries plus sets', async () => {
+  it("lets a single date override the range and nests each entry's sets", async () => {
     vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue({
-      entries: [{ id: 'ee-1' }],
-      sets: [{ id: 's-1' }],
+      entries: [
+        { id: 'ee-1', exercise_name: 'Row', exercise_name_from_catalog: 'Row' },
+        { id: 'ee-2', exercise_name: 'Active Calories' },
+      ],
+      sets: [
+        {
+          id: 's-1',
+          exercise_entry_id: 'ee-1',
+          set_number: 1,
+          set_type: 'Working Set',
+          reps: 10,
+          is_pr: false,
+        },
+      ],
     });
 
     const result = await tools.sparky_get_exercise_diary.execute!(
@@ -2512,8 +2524,17 @@ describe('sparky_get_exercise_diary', () => {
       JSON.stringify({
         start_date: '2026-06-10',
         end_date: '2026-06-10',
-        entries: [{ id: 'ee-1' }],
-        sets: [{ id: 's-1' }],
+        data: [
+          {
+            id: 'ee-1',
+            exercise_name: 'Row',
+            sets: [{ set_number: 1, reps: 10 }],
+          },
+          { id: 'ee-2', exercise_name: 'Active Calories' },
+        ],
+        has_more: false,
+        next_offset: null,
+        total_count: 2,
       })
     );
     expect(exerciseEntryDb.getExerciseDiaryRange).toHaveBeenCalledWith(

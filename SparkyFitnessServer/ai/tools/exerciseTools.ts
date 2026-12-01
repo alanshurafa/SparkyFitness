@@ -467,6 +467,47 @@ function projectExerciseEntry(row: Record<string, unknown>) {
   return compactRecord(projectEntryDate(row), EXERCISE_ENTRY_DROP);
 }
 
+// Diary entries drop what repeats elsewhere in the record (the catalog copy of
+// the name and category when they match, the per-hour rate, the provider's own
+// record id) so a busy day's entries fit one page with their sets.
+const DIARY_ENTRY_DROP: readonly string[] = [
+  ...EXERCISE_ENTRY_DROP,
+  'source_id',
+  'calories_per_hour',
+  'record_timezone',
+];
+
+function projectDiaryEntry(row: Record<string, unknown>) {
+  const entry = compactRecord(
+    projectEntryDate(row),
+    DIARY_ENTRY_DROP
+  ) as Record<string, unknown>;
+  if (entry.exercise_name_from_catalog === entry.exercise_name) {
+    delete entry.exercise_name_from_catalog;
+  }
+  if (!isSet(entry.category) && isSet(entry.exercise_category_from_catalog)) {
+    entry.category = entry.exercise_category_from_catalog;
+  }
+  if (
+    String(entry.exercise_category_from_catalog ?? '').toLowerCase() ===
+    String(entry.category ?? '').toLowerCase()
+  ) {
+    delete entry.exercise_category_from_catalog;
+  }
+  return entry;
+}
+
+function projectDiarySet(row: Record<string, unknown>) {
+  const set = compactRecord(row, [
+    ...EXERCISE_SET_DROP,
+    'id',
+    'exercise_entry_id',
+  ]) as Record<string, unknown>;
+  if (set.set_type === 'Working Set') delete set.set_type;
+  if (set.is_pr === false) delete set.is_pr;
+  return set;
+}
+
 // The column set MCP's exercise search exposed; richer server rows are
 // projected down to it so the chat-visible output stays identical.
 function projectExercise(row: ExerciseCatalogRow): ProjectedExercise {
@@ -730,6 +771,28 @@ const exerciseDateRangeSchema = z.object({
   date: optionalDateSchema,
   start_date: optionalDateSchema,
   end_date: optionalDateSchema,
+});
+
+const exerciseDiarySchema = exerciseDateRangeSchema.extend({
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Entries per page (default 50).'),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('Entries to skip, from next_offset of the previous page.'),
+  include_sets: z
+    .boolean()
+    .optional()
+    .describe(
+      "Nest each entry's sets (reps, weight, duration) inside it. Default true."
+    ),
 });
 
 const exercisePaginationSchema = z.object({
@@ -1811,10 +1874,10 @@ Workout formats (workout_format, default standard) drive the in-app timer:
 
     sparky_get_exercise_diary: tool({
       description:
-        'Returns entry-level exercise diary data for a specific date or date range.',
-      inputSchema: exerciseDateRangeSchema,
+        'Returns every exercise diary entry for a date or date range, one record per entry (workouts, hand-logged sets, synced activities, and each device\'s whole-day "Active Calories" row), with each entry\'s sets nested inside it. Paginated: when has_more is true, call again with offset = next_offset.',
+      inputSchema: exerciseDiarySchema,
       execute: async (rawArgs) => {
-        const parsed = exerciseDateRangeSchema.safeParse(
+        const parsed = exerciseDiarySchema.safeParse(
           normalizeDayKeywords(rawArgs, tz)
         );
         if (!parsed.success) {
@@ -1827,13 +1890,31 @@ Workout formats (workout_format, default standard) drive the in-app timer:
             startDate,
             endDate
           );
+          const limit = parsed.data.limit ?? 50;
+          const offset = parsed.data.offset ?? 0;
+          const includeSets = parsed.data.include_sets !== false;
+          const setsByEntry = new Map<string, Record<string, unknown>[]>();
+          if (includeSets) {
+            for (const s of sets as Record<string, unknown>[]) {
+              const key = String(s.exercise_entry_id);
+              const list = setsByEntry.get(key) ?? [];
+              list.push(projectDiarySet(s));
+              setsByEntry.set(key, list);
+            }
+          }
+          const page = (entries as Record<string, unknown>[])
+            .slice(offset, offset + limit)
+            .map((row) => {
+              const entry = projectDiaryEntry(row);
+              const entrySets = setsByEntry.get(String(row.id));
+              return entrySets && entrySets.length > 0
+                ? { ...entry, sets: entrySets }
+                : entry;
+            });
           const data = {
             start_date: startDate,
             end_date: endDate,
-            entries: entries.map(projectExerciseEntry),
-            sets: sets.map((s: Record<string, unknown>) =>
-              compactRecord(s, EXERCISE_SET_DROP)
-            ),
+            ...buildPaginatedResult(page, entries.length, offset),
           };
           return formatJsonResult(data);
         } catch (error) {
@@ -1854,7 +1935,8 @@ Workout formats (workout_format, default standard) drive the in-app timer:
     }),
 
     sparky_get_daily_exercise_totals: tool({
-      description: 'Returns daily exercise totals for a date or range.',
+      description:
+        'Returns one total row per day (calories burned, minutes, distance, steps, entry count) for a date or range. For the individual entries behind a total, use sparky_get_exercise_diary.',
       inputSchema: exerciseDateRangeSchema,
       execute: async (rawArgs) => {
         const parsed = exerciseDateRangeSchema.safeParse(

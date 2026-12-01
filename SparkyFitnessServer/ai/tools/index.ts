@@ -21,6 +21,7 @@ import { buildExerciseStatsTools } from './exerciseStatsTools.js';
 import { buildExerciseTools } from './exerciseTools.js';
 import { buildSleepScienceTools } from './sleepScienceTools.js';
 import { buildIntegrationsTools } from './integrationsTools.js';
+import { buildGarminSyncTools } from './garminSyncTools.js';
 import { buildSyncedDataTools } from './syncedDataTools.js';
 import { buildProgressPhotoTools } from './progressPhotoTools.js';
 import { buildBarcodeTools } from './barcodeTools.js';
@@ -129,6 +130,7 @@ const CATEGORY_BUILDERS: Record<
     (u) => buildProfileTools(u),
     (u, tz) => buildHabitTools(u, tz),
     (u, tz) => buildIntegrationsTools(u, tz),
+    (u, tz) => buildGarminSyncTools(u, tz),
     (u, tz) => buildSyncedDataTools(u, tz),
   ],
   reports: [
