@@ -92,7 +92,7 @@ const OUTCOME_TEXT: Record<GarminLiveSyncResult['outcome'], string> = {
   already_running:
     'A Garmin sync for this account is already running (scheduled or from the app). Call again with check_only: true in a minute.',
   throttled:
-    'A Garmin pull ran from chat in the last 2 minutes; not pulling again yet. Figures below are current.',
+    'Garmin synced in the last 5 minutes, so no new pull. Figures below are current as of that sync.',
   not_connected: 'Garmin is not connected for this account.',
   check_only: 'No pull requested; current figures below.',
 };
@@ -134,7 +134,7 @@ export function formatGarminSyncResult(
 export function buildGarminSyncTools(userId: string, tz: string) {
   return {
     sparky_sync_garmin: tool({
-      description: `Pull the latest data from Garmin Connect into Sparky now, instead of waiting for the hourly sync, and report what changed. Use it before answering questions about today's burned calories, steps or Garmin workouts, or when the user says Sparky looks behind Garmin.
+      description: `Pull the latest data from Garmin Connect into Sparky now, instead of waiting for the hourly sync, and report what changed. Use it when today's burned calories, steps or Garmin workouts matter and may be behind (the hourly sync can be up to an hour old), or when the user says Sparky looks behind Garmin. It skips the pull if Garmin synced in the last 5 minutes.
 
 Defaults to today. A short window (start_date/end_date) can reach back at most ${MAX_LOOKBACK_DAYS} days. Waits up to about 50 seconds; a longer pull keeps running in the background. Shows each day's Garmin whole-day Active Calories entry, steps, Garmin total calories and Garmin activity count before and after, plus when Garmin last synced. check_only: true reports those figures without pulling. Writes only Garmin-synced data, exactly as the app's Garmin Sync button does.`,
       inputSchema: garminSyncInput,

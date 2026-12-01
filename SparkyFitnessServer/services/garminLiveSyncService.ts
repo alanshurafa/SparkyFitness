@@ -25,8 +25,12 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 export const MAX_LOOKBACK_DAYS = 3;
 /** How long the call waits for the sync before answering "still running". */
 export const SYNC_WAIT_MS = 50_000;
-/** A second on-demand pull inside this window returns the snapshot only. */
-export const MIN_INTERVAL_MS = 2 * 60_000;
+/**
+ * No pull when Garmin synced (on demand, from the app or on the hour) this
+ * recently: the figures are already current and each pull is a full
+ * three-phase Garmin sync, so repeated chat questions must not hammer Garmin.
+ */
+export const MIN_INTERVAL_MS = 5 * 60_000;
 
 export interface GarminDaySnapshot {
   date: string;
@@ -164,7 +168,7 @@ export async function resolveGarminWindow(
   const today = todayInZone(tz);
   const earliest = addDays(today, -MAX_LOOKBACK_DAYS);
   let start = startDate || endDate || today;
-  let end = endDate || startDate || today;
+  let end = endDate || today;
   if (start > end) [start, end] = [end, start];
   if (start < earliest) start = earliest;
   if (end > today) end = today;
@@ -227,8 +231,14 @@ export async function syncGarminNow(
   if (!before.connected) return { ...base, outcome: 'not_connected' };
   if (opts.checkOnly) return { ...base, outcome: 'check_only' };
 
-  const last = lastOnDemandSync.get(userId);
-  if (last !== undefined && Date.now() - last < MIN_INTERVAL_MS) {
+  const lastSyncMs = before.last_sync_at
+    ? Date.parse(before.last_sync_at)
+    : NaN;
+  const last = Math.max(
+    lastOnDemandSync.get(userId) ?? 0,
+    Number.isNaN(lastSyncMs) ? 0 : lastSyncMs
+  );
+  if (Date.now() - last < MIN_INTERVAL_MS) {
     return { ...base, outcome: 'throttled' };
   }
 
