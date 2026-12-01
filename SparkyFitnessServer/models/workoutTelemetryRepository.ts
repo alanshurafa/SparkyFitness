@@ -414,3 +414,80 @@ export async function getHrZonesForExerciseEntry(
     if (client && typeof client.release === 'function') client.release();
   }
 }
+
+// 4. Per-sample reads for the activity-samples chat/MCP tool (read-only).
+
+export interface SampledExerciseEntryRow {
+  id: string;
+  exercise_name: string | null;
+  entry_date: string;
+  entry_time: string | null;
+  source: string | null;
+  duration_minutes: number | null;
+  has_points: boolean;
+  has_raw_details: boolean;
+}
+
+/**
+ * The stored trackpoints for one entry, exactly as synced (no GPS outlier
+ * filtering: an indoor activity's points all sit at 0,0 and still carry heart
+ * rate and speed). Scoped to the owner as well as RLS.
+ */
+export async function getRawTrackPointsForExerciseEntry(
+  exerciseEntryId: string,
+  userId: string
+): Promise<GpsTrackPoint[] | null> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT points FROM exercise_entry_gps_points
+       WHERE exercise_entry_id = $1 AND user_id = $2`,
+      [exerciseEntryId, userId]
+    )) as { rows: { points: GpsTrackPoint[] | null }[] };
+    return res.rows[0]?.points ?? null;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The user's exercise entries on one day that carry per-sample data, either as
+ * stored trackpoints or as a raw provider dump, optionally narrowed by a
+ * case-insensitive name match.
+ */
+export async function findSampledExerciseEntriesByDate(
+  userId: string,
+  entryDate: string,
+  nameFilter?: string
+): Promise<SampledExerciseEntryRow[]> {
+  const client = await getClient(userId);
+  try {
+    const values: unknown[] = [userId, entryDate];
+    let nameClause = '';
+    if (nameFilter && nameFilter.trim() !== '') {
+      values.push(`%${nameFilter.trim()}%`);
+      nameClause = 'AND (ee.exercise_name ILIKE $3 OR e.name ILIKE $3)';
+    }
+    const res = (await client.query(
+      `SELECT ee.id,
+              COALESCE(ee.exercise_name, e.name) AS exercise_name,
+              to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
+              ee.entry_time::text AS entry_time,
+              ee.source,
+              ee.duration_minutes,
+              EXISTS (SELECT 1 FROM exercise_entry_gps_points gp
+                      WHERE gp.exercise_entry_id = ee.id) AS has_points,
+              EXISTS (SELECT 1 FROM exercise_entry_activity_details ad
+                      WHERE ad.exercise_entry_id = ee.id
+                        AND ad.detail_type = 'full_activity_data') AS has_raw_details
+       FROM exercise_entries ee
+       LEFT JOIN exercises e ON e.id = ee.exercise_id
+       WHERE ee.user_id = $1 AND ee.entry_date = $2 ${nameClause}
+       ORDER BY ee.entry_time ASC NULLS LAST, ee.created_at ASC`,
+      values
+    )) as { rows: SampledExerciseEntryRow[] };
+    return res.rows.filter((r) => r.has_points || r.has_raw_details);
+  } finally {
+    client.release();
+  }
+}
