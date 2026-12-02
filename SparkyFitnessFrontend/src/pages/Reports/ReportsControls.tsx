@@ -12,6 +12,7 @@ import {
   HeartPulse,
   Heart,
   GitCompareArrows,
+  LineChart,
 } from 'lucide-react';
 
 interface ReportsControlsProps {
@@ -90,6 +91,11 @@ const ReportsControls = ({
       id: 'compare',
       label: t('reports.compareTab', 'Compare'),
       icon: GitCompareArrows,
+    },
+    {
+      id: 'personal',
+      label: t('reports.personalTab', "Alan's Reports"),
+      icon: LineChart,
     },
   ];
 

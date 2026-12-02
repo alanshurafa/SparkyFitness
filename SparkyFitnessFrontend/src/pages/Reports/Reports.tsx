@@ -51,6 +51,7 @@ import { CustomCategoriesResponse } from '@workspace/shared';
 import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
+import { PersonalReports } from '@/pages/Reports/Personal/PersonalReports';
 
 const Reports = () => {
   const { t } = useTranslation();
@@ -448,7 +449,7 @@ const Reports = () => {
           onEndDateChange={handleEndDateChange}
           activeTab={activeTab}
           onTabChange={handleTabChange}
-          showDateRange={activeTab !== 'compare'}
+          showDateRange={activeTab !== 'compare' && activeTab !== 'personal'}
         />
       ) : (
         <div>
@@ -460,6 +461,13 @@ const Reports = () => {
         <div className="w-full animate-in fade-in duration-500">
           <ChartErrorBoundary>
             <CompareReport />
+          </ChartErrorBoundary>
+        </div>
+      ) : activeTab === 'personal' ? (
+        // Like Compare: its own ranges and queries, each chart choosing its span.
+        <div className="w-full animate-in fade-in duration-500">
+          <ChartErrorBoundary>
+            <PersonalReports />
           </ChartErrorBoundary>
         </div>
       ) : loading ? (
