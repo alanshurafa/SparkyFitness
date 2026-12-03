@@ -29,13 +29,14 @@ Response:
     "date": "2025-12-01",
     "hour": 14,
     "value": "72",
-    "timestamp": "2025-12-01T14:00:00Z"
+    "timestamp": "2025-12-01T14:00:00Z",
+    "source": "garmin"
   },
   ...
 ]
 ```
 
-Ordered by `entry_date, entry_timestamp`
+Ordered by `entry_date, entry_timestamp`. `source` is the text stored with the row (`manual` when none was given).
 
 ### `GET /api/measurements/check-in-measurements-range/{startDate}/{endDate}`
 

@@ -10,9 +10,18 @@ import type { ChartZones } from './personalSeries';
 export type CheckInField = 'weight' | 'steps' | 'body_fat_percentage';
 
 export type SeriesSource =
-  | { kind: 'checkin'; field: CheckInField }
+  /**
+   * A check-in field, plus the same measure from named sources: `names` are
+   * categories this chart owns, `shared` ones that keep a chart of their own.
+   */
+  | {
+      kind: 'checkin';
+      field: CheckInField;
+      names?: string[];
+      shared?: string[];
+    }
   /** Readings of every named category, merged into one series. */
-  | { kind: 'category'; names: string[] }
+  | { kind: 'category'; names: string[]; shared?: string[] }
   /** Glucose-ketone index, computed from two categories. */
   | { kind: 'gki'; glucose: string; ketones: string };
 
@@ -92,14 +101,20 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
     id: 'weight',
     group: 'body',
     title: 'Weight',
-    description: 'Every weigh-in, with a rolling average through them.',
+    description:
+      'Every weigh-in from every source, with a rolling average through them.',
     unit: { kind: 'weight' },
     decimals: 1,
     series: [
       {
         id: 'weight',
         label: 'Weight',
-        source: { kind: 'checkin', field: 'weight' },
+        source: {
+          kind: 'checkin',
+          field: 'weight',
+          names: ['Weight (Withings)', 'Weight (Garmin)'],
+          shared: ['Weight (clinic)'],
+        },
         mode: 'trend',
         slot: 1,
       },
@@ -126,7 +141,11 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
         label: 'CGM daily average',
         source: {
           kind: 'category',
-          names: ['cgm_glucose_avg', 'blood_glucose_avg'],
+          names: [
+            'cgm_glucose_avg',
+            'blood_glucose_avg',
+            'CGM Glucose Avg (Dexcom)',
+          ],
         },
         mode: 'trend',
         slot: 2,
@@ -239,21 +258,30 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
     id: 'blood-pressure',
     group: 'heart',
     title: 'Blood pressure',
-    description: 'Home readings, with rolling averages.',
+    description:
+      'Home and clinic readings from every source, with rolling averages.',
     unit: { kind: 'plain', label: 'mmHg' },
     decimals: 0,
     series: [
       {
         id: 'systolic',
         label: 'Systolic',
-        source: { kind: 'category', names: ['bp_systolic'] },
+        source: {
+          kind: 'category',
+          names: ['bp_systolic', 'Blood Pressure Systolic (Withings)'],
+          shared: ['Blood Pressure Systolic (clinic)'],
+        },
         mode: 'trend',
         slot: 1,
       },
       {
         id: 'diastolic',
         label: 'Diastolic',
-        source: { kind: 'category', names: ['bp_diastolic'] },
+        source: {
+          kind: 'category',
+          names: ['bp_diastolic', 'Blood Pressure Diastolic (Withings)'],
+          shared: ['Blood Pressure Diastolic (clinic)'],
+        },
         mode: 'trend',
         slot: 2,
       },
@@ -370,7 +398,11 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
       {
         id: 'steps',
         label: 'Steps',
-        source: { kind: 'checkin', field: 'steps' },
+        source: {
+          kind: 'checkin',
+          field: 'steps',
+          names: ['Steps (Withings)'],
+        },
         mode: 'trend',
         slot: 3,
       },
@@ -387,8 +419,12 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
       {
         id: 'body-fat',
         label: 'Body fat',
-        source: { kind: 'checkin', field: 'body_fat_percentage' },
-        mode: 'line',
+        source: {
+          kind: 'checkin',
+          field: 'body_fat_percentage',
+          names: ['Body Fat (Withings)'],
+        },
+        mode: 'trend',
         slot: 4,
       },
     ],
@@ -457,6 +493,8 @@ export const personalCategoryNames = (): string[] => {
     for (const series of chart.series) {
       if (series.source.kind === 'category') {
         for (const name of series.source.names) names.add(name);
+      } else if (series.source.kind === 'checkin') {
+        for (const name of series.source.names ?? []) names.add(name);
       } else if (series.source.kind === 'gki') {
         names.add(series.source.glucose);
         names.add(series.source.ketones);

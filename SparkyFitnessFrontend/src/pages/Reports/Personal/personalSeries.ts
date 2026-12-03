@@ -8,12 +8,16 @@ export interface SeriesPoint {
   /** Milliseconds since the epoch, in the browser's local time. */
   t: number;
   v: number;
+  /** Where the reading came from, as a name to show. */
+  s?: string;
 }
 
 export interface RawMeasurementRow {
   date: string;
   hour?: number | null;
   value?: string | number | null;
+  /** The source stored with the row, when the server sends one. */
+  source?: string | null;
 }
 
 export const DAY_MS = 86_400_000;
@@ -80,7 +84,8 @@ const endOfToday = (now: number): number => {
  */
 export const rowsToPoints = (
   rows: RawMeasurementRow[],
-  transform?: (value: number) => number
+  transform?: (value: number) => number,
+  sourceOf?: (row: RawMeasurementRow) => string | undefined
 ): SeriesPoint[] => {
   const seen = new Set<string>();
   const points: SeriesPoint[] = [];
@@ -99,7 +104,10 @@ export const rowsToPoints = (
     const key = `${t}|${value}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    points.push({ t, v: transform ? transform(value) : value });
+    const point: SeriesPoint = { t, v: transform ? transform(value) : value };
+    const source = sourceOf?.(row);
+    if (source) point.s = source;
+    points.push(point);
   }
   return points.sort((a, b) => a.t - b.t);
 };

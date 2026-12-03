@@ -17,6 +17,12 @@ import {
   trendWindowDays,
   zoneFor,
 } from './personalSeries';
+import {
+  UNKNOWN_SOURCE,
+  markOf,
+  markPath,
+  summarizeSources,
+} from './personalSources';
 import { useNearViewport } from './useNearViewport';
 
 export interface BuiltChart {
@@ -41,6 +47,13 @@ interface PersonalChartCardProps {
 }
 
 const TABLE_LIMIT = 300;
+
+/** "2004–2026", or one year when a source starts and ends in it. */
+const yearSpan = (first: number, last: number): string => {
+  const from = new Date(first).getFullYear();
+  const to = new Date(last).getFullYear();
+  return from === to ? `${from}` : `${from}–${to}`;
+};
 /** Room held for a chart that has not been drawn yet. */
 const BODY_ESTIMATE = 480;
 
@@ -116,6 +129,23 @@ export const PersonalChartCard = ({
     [chart.series, start, end]
   );
   const total = visible.reduce((sum, item) => sum + item.points.length, 0);
+
+  // Markers follow the whole history, so a source keeps its shape whatever
+  // range is showing.
+  const sourceOrder = useMemo(
+    () =>
+      summarizeSources(chart.series.flatMap((series) => series.points)).map(
+        (source) => source.name
+      ),
+    [chart.series]
+  );
+  const sources = useMemo(
+    () =>
+      summarizeSources(visible.flatMap((item) => item.points)).sort(
+        (a, b) => sourceOrder.indexOf(a.name) - sourceOrder.indexOf(b.name)
+      ),
+    [visible, sourceOrder]
+  );
   const single = chart.series.length === 1;
   const hasTrend = chart.series.some((series) => series.mode === 'trend');
   const value = (v: number) => formatValue(v, chart.decimals);
@@ -264,6 +294,7 @@ export const PersonalChartCard = ({
                 refLines={chart.refLines}
                 zones={chart.zones}
                 fitAll={fitAll}
+                sourceOrder={sourceOrder}
                 ariaLabel={t('personalReports.chartLabel', {
                   defaultValue: '{{chart}} from {{start}} to {{end}}',
                   chart: title,
@@ -285,6 +316,40 @@ export const PersonalChartCard = ({
                 }
               />
             </ChartErrorBoundary>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+              <span className="text-slate-400">
+                {t('personalReports.sources', {
+                  defaultValue: 'Sources',
+                  defaultValue_one: 'Source',
+                  count: sources.length,
+                })}
+              </span>
+              {sources.map((source) => (
+                <span key={source.name} className="flex items-center gap-1.5">
+                  {sourceOrder.length > 1 && (
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="-6 -6 12 12"
+                      aria-hidden="true"
+                      className="shrink-0 text-slate-300"
+                    >
+                      <path
+                        d={markPath(markOf(sourceOrder, source.name), 3.6)}
+                        fill="currentColor"
+                      />
+                    </svg>
+                  )}
+                  <span className="font-medium text-slate-100">
+                    {source.name}
+                  </span>
+                  <span className="tabular-nums text-slate-400">
+                    {source.count.toLocaleString()} ·{' '}
+                    {yearSpan(source.first, source.last)}
+                  </span>
+                </span>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-400">
               <span>
                 {hasTrend
@@ -332,19 +397,25 @@ export const PersonalChartCard = ({
                           {t('personalReports.tableSeries', 'Series')}
                         </th>
                       )}
+                      <th className="px-3 py-1.5 font-medium">
+                        {t('personalReports.tableSource', 'Source')}
+                      </th>
                       <th className="px-3 py-1.5 text-right font-medium">
                         {chart.unit}
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.slice(0, TABLE_LIMIT).map((row) => (
+                    {rows.slice(0, TABLE_LIMIT).map((row, index) => (
                       <tr
-                        key={`${row.label}-${row.t}-${row.v}`}
+                        key={`${row.label}-${row.t}-${row.v}-${index}`}
                         className="border-t border-white/5"
                       >
                         <td className="px-3 py-1">{formatDay(row.t)}</td>
                         {!single && <td className="px-3 py-1">{row.label}</td>}
+                        <td className="px-3 py-1 text-slate-300">
+                          {row.s ?? UNKNOWN_SOURCE}
+                        </td>
                         <td className="px-3 py-1 text-right">{value(row.v)}</td>
                       </tr>
                     ))}

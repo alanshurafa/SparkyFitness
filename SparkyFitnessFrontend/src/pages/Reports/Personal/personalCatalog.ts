@@ -1,5 +1,6 @@
 import type { ChartGroupId } from './personalChartConfig';
 import type { SeriesPoint } from './personalSeries';
+import { splitSourceTag } from './personalSources';
 
 /**
  * Turns whatever custom measurement categories the signed-in user has into
@@ -22,6 +23,8 @@ export interface PlannedSeries {
   /** Colour slot 1 to 8 of the tab's palette. */
   slot: number;
   category: string;
+  /** Categories holding the same measure from other sources. */
+  also: string[];
   conversion: PlanConversion;
 }
 
@@ -147,16 +150,52 @@ export const planCharts = (
 ): PlannedChart[] => {
   // In name order, so two names that slug alike always get the same ids
   // whatever order the server lists them in.
-  const free = categories
+  const all = categories
     .filter((category) => !claimed.has(category.name))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+  // A category named for its source, such as `Distance (Withings)`, joins
+  // the category it is a source of when the two share a unit. With no such
+  // category it stands for the measure itself.
+  const keyOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const plain = new Map<string, CategoryMeta>();
+  for (const category of all) {
+    if (!splitSourceTag(category.name)) {
+      const key = keyOf(category.name);
+      if (!plain.has(key)) plain.set(key, category);
+    }
+  }
+  const also = new Map<string, string[]>();
+  const measure = new Map<string, string>();
+  const joined = new Set<string>();
+  for (const category of all) {
+    const tag = splitSourceTag(category.name);
+    if (!tag) continue;
+    const key = keyOf(tag.base);
+    const main = plain.get(key);
+    if (!main) {
+      plain.set(key, category);
+      measure.set(category.name, tag.base);
+    } else if (
+      cleanUnit(main.unit).toLowerCase() ===
+      cleanUnit(category.unit).toLowerCase()
+    ) {
+      also.set(main.name, [...(also.get(main.name) ?? []), category.name]);
+      joined.add(category.name);
+    }
+  }
+  const free = all.filter((category) => !joined.has(category.name));
+  const nameOf = (category: CategoryMeta): string =>
+    measure.get(category.name) ?? category.name;
+  const alsoOf = (category: CategoryMeta): string[] =>
+    also.get(category.name) ?? [];
 
   const families = new Map<
     string,
     { part: string; category: CategoryMeta }[]
   >();
   for (const category of free) {
-    const match = SPREAD.exec(category.name);
+    const match = SPREAD.exec(nameOf(category));
     if (!match) continue;
     const stem = (match[1] ?? '').toLowerCase();
     const word = (match[2] ?? '').toLowerCase();
@@ -186,12 +225,13 @@ export const planCharts = (
       continue;
     }
     const first = family[0]!.category;
-    const stemName = SPREAD.exec(first.name)?.[1] ?? first.name;
+    const firstName = nameOf(first);
+    const stemName = SPREAD.exec(firstName)?.[1] ?? firstName;
     const unit = cleanUnit(first.unit);
-    const conversion = conversionOf(first.name, unit);
+    const conversion = conversionOf(firstName, unit);
     charts.push({
       id: uniqueId(stemName),
-      group: groupOf(first.name),
+      group: groupOf(firstName),
       title: parts.has('avg')
         ? readableName(stemName)
         : `${readableName(stemName)} low and high`,
@@ -206,6 +246,7 @@ export const planCharts = (
           label: SPREAD_PART[item.part]?.label ?? item.part,
           slot: SPREAD_PART[item.part]?.slot ?? 4,
           category: item.category.name,
+          also: alsoOf(item.category),
           conversion,
         })),
     });
@@ -214,12 +255,13 @@ export const planCharts = (
 
   for (const category of free) {
     if (used.has(category.name)) continue;
+    const name = nameOf(category);
     const unit = cleanUnit(category.unit);
-    const conversion = conversionOf(category.name, unit);
-    const group = groupOf(category.name);
-    const title = category.displayName?.trim() || readableName(category.name);
+    const conversion = conversionOf(name, unit);
+    const group = groupOf(name);
+    const title = category.displayName?.trim() || readableName(name);
     charts.push({
-      id: uniqueId(category.name),
+      id: uniqueId(name),
       group,
       title,
       unit,
@@ -230,6 +272,7 @@ export const planCharts = (
           label: title,
           slot: GROUP_SLOT[group],
           category: category.name,
+          also: alsoOf(category),
           conversion,
         },
       ],

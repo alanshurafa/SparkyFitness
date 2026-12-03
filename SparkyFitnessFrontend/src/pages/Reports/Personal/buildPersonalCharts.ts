@@ -20,6 +20,15 @@ import {
   glucoseKetoneIndex,
   rowsToPoints,
 } from './personalSeries';
+import {
+  CALCULATED_SOURCE,
+  CHECKIN_SOURCE,
+  GENERIC_SOURCES,
+  UNKNOWN_SOURCE,
+  dropEchoes,
+  sourceFromCategory,
+  sourceName,
+} from './personalSources';
 
 export type CheckInRow = { entry_date: string } & Partial<
   Record<CheckInField, string | number | null>
@@ -44,6 +53,9 @@ const CLAIMED = new Set(personalCategoryNames());
 
 const colorOf = (slot: number): string => SLOT_COLORS[slot - 1] ?? '#338ced';
 
+/** Two same-day readings this close (as a fraction) are one reading. */
+const ECHO_TOLERANCE = 0.004;
+
 /**
  * Every chart the tab can show: the hand-built ones first, then one for each
  * remaining category. Charts with no readings come back with no series.
@@ -59,8 +71,20 @@ export const buildPersonalCharts = (
   ): SeriesPoint[] => {
     const category = categories.get(name);
     if (!category) return [];
+    const fromName = sourceFromCategory(category.name);
+    // What the category is named for says more than how a row was entered.
+    const sourceOf = (row: RawMeasurementRow) => {
+      const stored = sourceName(row.source);
+      return stored && !GENERIC_SOURCES.has(stored)
+        ? stored
+        : (fromName ?? stored ?? UNKNOWN_SOURCE);
+    };
     if (conversion === 'weight') {
-      return rowsToPoints(category.rows, (value) => weight.fromKg(value));
+      return rowsToPoints(
+        category.rows,
+        (value) => weight.fromKg(value),
+        sourceOf
+      );
     }
     // Glucose is shown in mg/dL whatever unit the category is stored in.
     const inMmol =
@@ -68,8 +92,24 @@ export const buildPersonalCharts = (
       (category.unit ?? '').toLowerCase().includes('mmol');
     return rowsToPoints(
       category.rows,
-      inMmol ? (value) => value * GLUCOSE_MMOL_TO_MGDL : undefined
+      inMmol ? (value) => value * GLUCOSE_MMOL_TO_MGDL : undefined,
+      sourceOf
     );
+  };
+
+  /** Categories holding one measure, as one series without repeats. */
+  const mergedPoints = (
+    own: SeriesPoint[],
+    names: string[],
+    conversion: PlanConversion
+  ): SeriesPoint[] => {
+    const all = [
+      ...own,
+      ...names.flatMap((name) => categoryPoints(name, conversion)),
+    ].sort((a, b) => a.t - b.t);
+    return own.length > 0 || names.length > 1
+      ? dropEchoes(all, ECHO_TOLERANCE)
+      : all;
   };
 
   const sourcePoints = (
@@ -81,23 +121,35 @@ export const buildPersonalCharts = (
         date: row.entry_date.slice(0, 10),
         value: row[source.field],
       }));
+      const fromCheckIn = () => CHECKIN_SOURCE;
+      const others = [...(source.names ?? []), ...(source.shared ?? [])];
       if (source.field === 'weight') {
-        return rowsToPoints(rows, (value) => weight.fromKg(value));
+        return mergedPoints(
+          rowsToPoints(rows, (value) => weight.fromKg(value), fromCheckIn),
+          others,
+          'weight'
+        );
       }
       // A zero step count is a day the tracker was not worn, not a reading.
-      return rowsToPoints(rows).filter(
-        (point) => source.field !== 'steps' || point.v > 0
+      return mergedPoints(
+        rowsToPoints(rows, undefined, fromCheckIn).filter(
+          (point) => source.field !== 'steps' || point.v > 0
+        ),
+        others,
+        'none'
       );
     }
     if (source.kind === 'gki') {
       return glucoseKetoneIndex(
         categoryPoints(source.glucose, 'glucose'),
         categoryPoints(source.ketones, 'none')
-      );
+      ).map((point) => ({ ...point, s: CALCULATED_SOURCE }));
     }
-    return source.names
-      .flatMap((name) => categoryPoints(name, conversion))
-      .sort((a, b) => a.t - b.t);
+    return mergedPoints(
+      [],
+      [...source.names, ...(source.shared ?? [])],
+      conversion
+    );
   };
 
   const curated: BuiltChart[] = PERSONAL_CHARTS.map((definition) => {
@@ -143,7 +195,11 @@ export const buildPersonalCharts = (
         id: item.id,
         label: item.label,
         color: colorOf(item.slot),
-        points: categoryPoints(item.category, item.conversion),
+        points: mergedPoints(
+          [],
+          [item.category, ...item.also],
+          item.conversion
+        ),
       }))
       .filter((item) => item.points.length > 0);
     const longest = series.reduce<SeriesPoint[]>(

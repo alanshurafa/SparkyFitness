@@ -603,6 +603,9 @@ export const CompareChart = ({
                 <span className="max-w-[9rem] truncate text-slate-400">
                   {lane.label}
                 </span>
+                {row.point.s && (
+                  <span className="text-slate-300">{row.point.s}</span>
+                )}
               </div>
             );
           })}

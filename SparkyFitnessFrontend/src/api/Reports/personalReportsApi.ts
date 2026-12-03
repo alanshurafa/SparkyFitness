@@ -6,6 +6,8 @@ const customRangeRowSchema = z.object({
   date: z.string(),
   hour: z.number().nullish(),
   value: z.union([z.string(), z.number()]).nullish(),
+  /** Present once the server sends each row's source. */
+  source: z.string().nullish(),
 });
 
 export type CustomRangeRow = z.infer<typeof customRangeRowSchema>;

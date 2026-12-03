@@ -24,6 +24,7 @@ import {
   zoneSpans,
 } from './personalSeries';
 import { CHART_SURFACE } from './personalChartConfig';
+import { MARK_COUNT, markOf, markPath } from './personalSources';
 
 export interface ChartSeries {
   id: string;
@@ -56,18 +57,38 @@ interface TrendChartProps {
   beyondAxisLabel: (count: number) => string;
   /** Called with a dragged time span (mouse only). */
   onZoom?: (start: number, end: number) => void;
+  /**
+   * The chart's sources, busiest first. With two or more, each reading takes
+   * its source's marker and a strip under the axis shows when each source
+   * was recording.
+   */
+  sourceOrder?: readonly string[];
 }
 
 // The tab always draws on its own dark panel, so the chrome is fixed.
 const INK = 'rgba(226, 232, 240, 0.62)';
 const TEXT = '#f1f5f9';
 const GRID = 'rgba(148, 163, 184, 0.14)';
+/** Height of one source's strip under the axis, and the room above them. */
+const STRIP_STEP = 9;
+const STRIP_GAP = 12;
+const SMALL_MARKS = Array.from({ length: MARK_COUNT }, (_, shape) =>
+  markPath(shape, 3)
+);
+const LINE_MARKS = Array.from({ length: MARK_COUNT }, (_, shape) =>
+  markPath(shape, 4)
+);
+const STRIP_MARKS = Array.from({ length: MARK_COUNT }, (_, shape) =>
+  markPath(shape, 2.6)
+);
 
 interface Hover {
   x: number;
   t: number;
   rows: { id: string; label: string; color: string; point: SeriesPoint }[];
 }
+
+const NO_SOURCES: readonly string[] = [];
 
 const linePath = (
   points: SeriesPoint[],
@@ -93,6 +114,7 @@ export const TrendChart = ({
   ariaLabel,
   beyondAxisLabel,
   onZoom,
+  sourceOrder = NO_SOURCES,
 }: TrendChartProps) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -115,14 +137,17 @@ export const TrendChart = ({
     return () => observer.disconnect();
   }, []);
 
-  const height = width > 0 && width < 480 ? 250 : 340;
+  const marked = sourceOrder.length > 1;
+  const stripCount = marked ? Math.min(sourceOrder.length, MARK_COUNT) : 0;
+  const stripsHeight = marked ? STRIP_GAP + stripCount * STRIP_STEP : 0;
+  const height = (width > 0 && width < 480 ? 250 : 340) + stripsHeight;
   const single = series.length === 1;
   const zoned = single && zones !== undefined;
   const narrow = width > 0 && width < 480;
   const margin = {
     top: 16,
     right: single ? (narrow ? 50 : 60) : narrow ? 8 : 16,
-    bottom: 28,
+    bottom: 28 + stripsHeight,
     left: narrow ? 38 : 48,
   };
   const plotWidth = Math.max(10, width - margin.left - margin.right);
@@ -161,12 +186,35 @@ export const TrendChart = ({
     margin.top + (1 - (v - model.low) / (model.high - model.low)) * plotHeight;
   const clampY = (v: number) => Math.min(baseline, Math.max(margin.top, y(v)));
 
-  const yTicks = niceTicks(model.low, model.high, height < 260 ? 4 : 5);
+  const yTicks = niceTicks(model.low, model.high, plotHeight < 232 ? 4 : 5);
   const xTicks = timeTicks(start, end, Math.max(2, Math.floor(plotWidth / 90)));
   const tickDecimals = yTicks.some((tick) => !Number.isInteger(tick))
     ? Math.max(1, decimals)
     : 0;
   const spans = zones ? zoneSpans(zones, model.low, model.high) : [];
+
+  // One strip per source: a tick wherever that source has a reading.
+  const stripLeft = margin.left;
+  const strips = useMemo(() => {
+    if (stripCount === 0) return [];
+    const columns = Array.from({ length: stripCount }, () => new Set<number>());
+    for (const points of model.visible) {
+      for (const point of points) {
+        columns[markOf(sourceOrder, point.s)]?.add(
+          Math.round(stripLeft + ((point.t - start) / model.span) * plotWidth)
+        );
+      }
+    }
+    return columns.map((column) => [...column]);
+  }, [
+    model.visible,
+    model.span,
+    sourceOrder,
+    stripCount,
+    stripLeft,
+    start,
+    plotWidth,
+  ]);
   const colorOf = (item: ChartSeries, value: number): string =>
     zoned && zones ? ZONE_COLORS[zoneFor(zones, value).tone] : item.color;
 
@@ -367,7 +415,7 @@ export const TrendChart = ({
               <text
                 key={tick.t}
                 x={x(tick.t)}
-                y={height - 8}
+                y={baseline + 20}
                 fontSize={11}
                 textAnchor="middle"
                 fill={INK}
@@ -406,6 +454,7 @@ export const TrendChart = ({
                 const segments = model.means[index] ?? [];
                 // Readings per pixel decide how loud each dot may be.
                 const crowding = points.length / plotWidth;
+                const shaped = marked && crowding <= 0.4;
                 const stroke = zoned ? `url(#${zoneStrokeId})` : item.color;
                 return (
                   <g key={item.id}>
@@ -429,18 +478,28 @@ export const TrendChart = ({
                         );
                       })}
                     {item.mode === 'trend' &&
-                      points.map((point) => (
-                        <circle
-                          key={`${point.t}-${point.v}`}
-                          cx={x(point.t)}
-                          cy={clampY(point.v)}
-                          r={crowding > 1 ? 1.1 : crowding > 0.4 ? 1.5 : 2.5}
-                          fill={colorOf(item, point.v)}
-                          opacity={
-                            crowding > 1 ? 0.3 : crowding > 0.4 ? 0.4 : 0.55
-                          }
-                        />
-                      ))}
+                      points.map((point, pointIndex) =>
+                        shaped ? (
+                          <path
+                            key={`${point.t}-${point.v}-${pointIndex}`}
+                            d={SMALL_MARKS[markOf(sourceOrder, point.s)]}
+                            transform={`translate(${x(point.t).toFixed(1)},${clampY(point.v).toFixed(1)})`}
+                            fill={colorOf(item, point.v)}
+                            opacity={0.7}
+                          />
+                        ) : (
+                          <circle
+                            key={`${point.t}-${point.v}-${pointIndex}`}
+                            cx={x(point.t)}
+                            cy={clampY(point.v)}
+                            r={crowding > 1 ? 1.1 : crowding > 0.4 ? 1.5 : 2.5}
+                            fill={colorOf(item, point.v)}
+                            opacity={
+                              crowding > 1 ? 0.3 : crowding > 0.4 ? 0.4 : 0.55
+                            }
+                          />
+                        )
+                      )}
                     <g filter={`url(#${glowId})`}>
                       {item.mode === 'trend' &&
                         segments.map((segment, segmentIndex) => (
@@ -467,21 +526,61 @@ export const TrendChart = ({
                     </g>
                     {item.mode === 'line' &&
                       points.length <= 120 &&
-                      points.map((point) => (
-                        <circle
-                          key={`${point.t}-${point.v}`}
-                          cx={x(point.t)}
-                          cy={clampY(point.v)}
-                          r={4}
-                          fill={colorOf(item, point.v)}
-                          stroke={CHART_SURFACE}
-                          strokeWidth={2}
-                        />
-                      ))}
+                      points.map((point, pointIndex) =>
+                        marked ? (
+                          <path
+                            key={`${point.t}-${point.v}-${pointIndex}`}
+                            d={LINE_MARKS[markOf(sourceOrder, point.s)]}
+                            transform={`translate(${x(point.t).toFixed(1)},${clampY(point.v).toFixed(1)})`}
+                            fill={colorOf(item, point.v)}
+                            stroke={CHART_SURFACE}
+                            strokeWidth={1.5}
+                            strokeLinejoin="round"
+                          />
+                        ) : (
+                          <circle
+                            key={`${point.t}-${point.v}-${pointIndex}`}
+                            cx={x(point.t)}
+                            cy={clampY(point.v)}
+                            r={4}
+                            fill={colorOf(item, point.v)}
+                            stroke={CHART_SURFACE}
+                            strokeWidth={2}
+                          />
+                        )
+                      )}
                   </g>
                 );
               })}
             </g>
+
+            {strips.map((columns, row) => {
+              const top = baseline + 28 + STRIP_GAP / 2 + row * STRIP_STEP;
+              return (
+                <g key={sourceOrder[row] ?? row}>
+                  <path
+                    d={STRIP_MARKS[row]}
+                    transform={`translate(${margin.left - 9},${top + 3})`}
+                    fill={INK}
+                  />
+                  <line
+                    x1={margin.left}
+                    x2={margin.left + plotWidth}
+                    y1={top + 3}
+                    y2={top + 3}
+                    stroke={GRID}
+                    strokeWidth={1}
+                  />
+                  <path
+                    d={columns.map((px) => `M${px},${top}v6`).join('')}
+                    stroke={INK}
+                    strokeWidth={1}
+                    fill="none"
+                    shapeRendering="crispEdges"
+                  />
+                </g>
+              );
+            })}
 
             {endPoint && firstSeries && (
               <g>
@@ -587,6 +686,24 @@ export const TrendChart = ({
               </span>
               {(!single || zoned) && (
                 <span className="text-slate-400">{row.label}</span>
+              )}
+              {row.point.s && (
+                <span className="flex items-center gap-1 text-slate-300">
+                  {marked && (
+                    <svg
+                      width="10"
+                      height="10"
+                      viewBox="-5 -5 10 10"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={STRIP_MARKS[markOf(sourceOrder, row.point.s)]}
+                        fill="currentColor"
+                      />
+                    </svg>
+                  )}
+                  {row.point.s}
+                </span>
               )}
             </div>
           ))}
