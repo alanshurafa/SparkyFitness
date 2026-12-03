@@ -32,8 +32,31 @@ export type ChartUnit =
   | { kind: 'glucose' }
   | { kind: 'plain'; label: string };
 
+/** The sections the tab lists its charts under, in page order. */
+export type ChartGroupId =
+  | 'metabolic'
+  | 'body'
+  | 'heart'
+  | 'clinic'
+  | 'labs'
+  | 'activity'
+  | 'recovery'
+  | 'other';
+
+export const CHART_GROUPS: { id: ChartGroupId; label: string }[] = [
+  { id: 'metabolic', label: 'Metabolic' },
+  { id: 'body', label: 'Body' },
+  { id: 'heart', label: 'Heart' },
+  { id: 'clinic', label: 'Clinic visits' },
+  { id: 'labs', label: 'Lab results' },
+  { id: 'activity', label: 'Activity' },
+  { id: 'recovery', label: 'Sleep and recovery' },
+  { id: 'other', label: 'Everything else' },
+];
+
 export interface ChartDefinition {
   id: string;
+  group: ChartGroupId;
   title: string;
   description: string;
   unit: ChartUnit;
@@ -67,6 +90,7 @@ export const SLOT_COLORS = [
 export const PERSONAL_CHARTS: ChartDefinition[] = [
   {
     id: 'weight',
+    group: 'body',
     title: 'Weight',
     description: 'Every weigh-in, with a rolling average through them.',
     unit: { kind: 'weight' },
@@ -83,6 +107,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'glucose',
+    group: 'metabolic',
     title: 'Glucose',
     description:
       'Finger-stick readings, daily CGM averages and lab results on one scale.',
@@ -127,6 +152,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'ketones',
+    group: 'metabolic',
     title: 'Ketones',
     description: 'Blood ketone readings.',
     unit: { kind: 'plain', label: 'mmol/L' },
@@ -153,6 +179,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'gki',
+    group: 'metabolic',
     title: 'Glucose-ketone index',
     description:
       'Glucose divided by ketones (both in mmol/L) for readings taken within two hours of each other. Lower means deeper ketosis. Ketone readings under 0.2 are left out.',
@@ -184,6 +211,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'a1c',
+    group: 'metabolic',
     title: 'Hemoglobin A1c',
     description: 'Lab results.',
     unit: { kind: 'plain', label: '%' },
@@ -209,6 +237,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'blood-pressure',
+    group: 'heart',
     title: 'Blood pressure',
     description: 'Home readings, with rolling averages.',
     unit: { kind: 'plain', label: 'mmHg' },
@@ -235,7 +264,42 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
     ],
   },
   {
+    id: 'clinic-blood-pressure',
+    group: 'clinic',
+    title: 'Blood pressure at the clinic',
+    description: 'Readings taken at appointments and hospital stays.',
+    unit: { kind: 'plain', label: 'mmHg' },
+    decimals: 0,
+    series: [
+      {
+        id: 'systolic',
+        label: 'Systolic',
+        source: {
+          kind: 'category',
+          names: ['Blood Pressure Systolic (clinic)'],
+        },
+        mode: 'trend',
+        slot: 1,
+      },
+      {
+        id: 'diastolic',
+        label: 'Diastolic',
+        source: {
+          kind: 'category',
+          names: ['Blood Pressure Diastolic (clinic)'],
+        },
+        mode: 'trend',
+        slot: 2,
+      },
+    ],
+    refLines: [
+      { value: 120, label: '120' },
+      { value: 80, label: '80' },
+    ],
+  },
+  {
     id: 'resting-heart-rate',
+    group: 'heart',
     title: 'Resting heart rate',
     description: 'Daily resting heart rate, one line per device.',
     unit: { kind: 'plain', label: 'bpm' },
@@ -259,6 +323,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'hrv',
+    group: 'heart',
     title: 'Heart rate variability',
     description: 'Devices measure HRV differently, so each keeps its own line.',
     unit: { kind: 'plain', label: 'ms' },
@@ -296,6 +361,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'steps',
+    group: 'activity',
     title: 'Steps',
     description: 'Daily steps, with a rolling average.',
     unit: { kind: 'plain', label: 'steps' },
@@ -312,6 +378,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'body-fat',
+    group: 'body',
     title: 'Body fat',
     description: 'Body fat percentage from scale and scan readings.',
     unit: { kind: 'plain', label: '%' },
@@ -328,6 +395,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'lipids',
+    group: 'labs',
     title: 'Cholesterol panel',
     description: 'Lab results.',
     unit: { kind: 'plain', label: 'mg/dL' },
@@ -365,6 +433,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
   },
   {
     id: 'vo2-max',
+    group: 'activity',
     title: 'VO2 max',
     description: 'Watch estimates.',
     unit: { kind: 'plain', label: 'mL/kg/min' },
@@ -399,3 +468,6 @@ export const personalCategoryNames = (): string[] => {
 
 /** The DOM id of a chart's card, so the overview can scroll to it. */
 export const chartAnchor = (id: string): string => `personal-chart-${id}`;
+
+/** The DOM id of a section heading, so the jump links can scroll to it. */
+export const groupAnchor = (id: ChartGroupId): string => `personal-group-${id}`;

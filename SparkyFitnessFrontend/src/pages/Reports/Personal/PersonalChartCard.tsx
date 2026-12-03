@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChartErrorBoundary } from '@/pages/Errors/ChartErrorFallback';
 import { RangeControl } from './RangeControl';
-import { chartAnchor } from './personalChartConfig';
+import { type ChartGroupId, chartAnchor } from './personalChartConfig';
 import { type ChartRefLine, type ChartSeries, TrendChart } from './TrendChart';
 import {
   type ChartZones,
@@ -17,9 +17,13 @@ import {
   trendWindowDays,
   zoneFor,
 } from './personalSeries';
+import { useNearViewport } from './useNearViewport';
 
 export interface BuiltChart {
   id: string;
+  group: ChartGroupId;
+  /** Hand-built charts also get a gauge or tile in the overview. */
+  featured: boolean;
   title: string;
   description: string;
   unit: string;
@@ -37,6 +41,8 @@ interface PersonalChartCardProps {
 }
 
 const TABLE_LIMIT = 300;
+/** Room held for a chart that has not been drawn yet. */
+const BODY_ESTIMATE = 480;
 
 const Tile = ({
   label,
@@ -74,6 +80,21 @@ export const PersonalChartCard = ({
 }: PersonalChartCardProps) => {
   const { t } = useTranslation();
   const [fitAll, setFitAll] = useState(false);
+  const [bodyRef, near] = useNearViewport<HTMLDivElement>();
+  const [bodyHeight, setBodyHeight] = useState<number | null>(null);
+
+  // Remember how tall the drawn chart was, so taking it back out of the page
+  // when it scrolls far away does not move everything below it.
+  useEffect(() => {
+    const element = bodyRef.current;
+    if (!near || !element) return;
+    const observer = new ResizeObserver((entries) => {
+      const next = Math.round(entries[0]?.contentRect.height ?? 0);
+      if (next > 0) setBodyHeight(next);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near, bodyRef]);
 
   const firstPoint = useMemo(() => {
     let first: number | null = null;
@@ -132,6 +153,7 @@ export const PersonalChartCard = ({
             value={`${value(stats.mean)} ${chart.unit}`}
             detail={t('personalReports.readings', {
               defaultValue: '{{count}} readings',
+              defaultValue_one: '{{count}} reading',
               count: stats.count,
             })}
           />
@@ -155,6 +177,7 @@ export const PersonalChartCard = ({
             stats
               ? t('personalReports.seriesDetail', {
                   defaultValue: 'avg {{mean}} · {{count}} readings',
+                  defaultValue_one: 'avg {{mean}} · {{count}} reading',
                   mean: value(stats.mean),
                   count: stats.count,
                 })
@@ -179,7 +202,7 @@ export const PersonalChartCard = ({
     <section
       id={chartAnchor(chart.id)}
       aria-label={title}
-      className="scroll-mt-6 rounded-3xl border border-white/10 bg-[#0c1524]/80 p-3.5 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.9)] sm:p-6"
+      className="scroll-mt-20 rounded-3xl border border-white/10 bg-[#0c1524]/80 p-3.5 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.9)] sm:p-6"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -189,12 +212,14 @@ export const PersonalChartCard = ({
               {chart.unit}
             </span>
           </h3>
-          <p className="mt-1 text-sm text-slate-400">
-            {t(
-              `personalReports.charts.${chart.id}.description`,
-              chart.description
-            )}
-          </p>
+          {chart.description && (
+            <p className="mt-1 text-sm text-slate-400">
+              {t(
+                `personalReports.charts.${chart.id}.description`,
+                chart.description
+              )}
+            </p>
+          )}
         </div>
         <RangeControl
           value={selection}
@@ -207,127 +232,138 @@ export const PersonalChartCard = ({
         />
       </div>
 
-      {total === 0 ? (
-        <div className="flex h-40 flex-col items-center justify-center gap-2 text-sm text-slate-400">
-          <p>{t('personalReports.noneInRange', 'Nothing in this range')}</p>
-          <button
-            type="button"
-            className="text-xs font-semibold text-slate-100 underline underline-offset-4"
-            onClick={() => onSelectionChange({ kind: 'preset', preset: 'all' })}
-          >
-            {t('personalReports.showAll', 'Show all history')}
-          </button>
-        </div>
-      ) : (
-        <div className="mt-5 space-y-4">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-            {tiles()}
-          </div>
-          <ChartErrorBoundary>
-            <TrendChart
-              series={chart.series}
-              start={start}
-              end={end}
-              decimals={chart.decimals}
-              unit={chart.unit}
-              refLines={chart.refLines}
-              zones={chart.zones}
-              fitAll={fitAll}
-              ariaLabel={t('personalReports.chartLabel', {
-                defaultValue: '{{chart}} from {{start}} to {{end}}',
-                chart: title,
-                start: formatDay(start),
-                end: formatDay(end),
-              })}
-              beyondAxisLabel={(count) =>
-                t('personalReports.beyondAxis', {
-                  defaultValue: '{{count}} beyond the axis',
-                  count,
-                })
+      <div
+        ref={bodyRef}
+        style={near ? undefined : { minHeight: bodyHeight ?? BODY_ESTIMATE }}
+      >
+        {!near ? null : total === 0 ? (
+          <div className="flex h-40 flex-col items-center justify-center gap-2 text-sm text-slate-400">
+            <p>{t('personalReports.noneInRange', 'Nothing in this range')}</p>
+            <button
+              type="button"
+              className="text-xs font-semibold text-slate-100 underline underline-offset-4"
+              onClick={() =>
+                onSelectionChange({ kind: 'preset', preset: 'all' })
               }
-              onZoom={(from, to) =>
-                onSelectionChange({
-                  kind: 'custom',
-                  start: timeToDay(from),
-                  end: timeToDay(to),
-                })
-              }
-            />
-          </ChartErrorBoundary>
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-400">
-            <span>
-              {hasTrend
-                ? t('personalReports.trendNote', {
-                    defaultValue:
-                      'Line: {{days}}-day rolling average · dots: each reading',
-                    days: trendWindowDays(start, end),
-                  })
-                : t('personalReports.lineNote', 'Each dot is one result')}
-              <span className="hidden sm:inline">
-                {' · '}
-                {t('personalReports.dragHint', 'drag across the chart to zoom')}
-              </span>
-            </span>
-            <label className="flex cursor-pointer items-center gap-1.5">
-              <input
-                type="checkbox"
-                className="accent-sky-400"
-                checked={fitAll}
-                onChange={(event) => setFitAll(event.target.checked)}
-              />
-              {t('personalReports.fitAll', 'Fit every reading')}
-            </label>
+            >
+              {t('personalReports.showAll', 'Show all history')}
+            </button>
           </div>
-          <details className="text-xs">
-            <summary className="cursor-pointer text-slate-400 hover:text-slate-100">
-              {t('personalReports.table', {
-                defaultValue: 'Data table ({{count}} readings)',
-                count: rows.length,
-              })}
-            </summary>
-            <div className="mt-2 max-h-64 overflow-auto rounded-xl border border-white/10">
-              <table className="w-full text-left tabular-nums text-slate-200">
-                <thead className="sticky top-0 bg-slate-900 text-slate-400">
-                  <tr>
-                    <th className="px-3 py-1.5 font-medium">
-                      {t('personalReports.tableDate', 'Date')}
-                    </th>
-                    {!single && (
-                      <th className="px-3 py-1.5 font-medium">
-                        {t('personalReports.tableSeries', 'Series')}
-                      </th>
-                    )}
-                    <th className="px-3 py-1.5 text-right font-medium">
-                      {chart.unit}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.slice(0, TABLE_LIMIT).map((row) => (
-                    <tr
-                      key={`${row.label}-${row.t}-${row.v}`}
-                      className="border-t border-white/5"
-                    >
-                      <td className="px-3 py-1">{formatDay(row.t)}</td>
-                      {!single && <td className="px-3 py-1">{row.label}</td>}
-                      <td className="px-3 py-1 text-right">{value(row.v)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        ) : (
+          <div className="mt-5 space-y-4">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+              {tiles()}
             </div>
-            {rows.length > TABLE_LIMIT && (
-              <p className="mt-1 text-slate-400">
-                {t('personalReports.tableLimit', {
-                  defaultValue:
-                    'Showing the newest {{limit}}. Narrow the range to see older readings.',
-                  limit: TABLE_LIMIT,
+            <ChartErrorBoundary>
+              <TrendChart
+                series={chart.series}
+                start={start}
+                end={end}
+                decimals={chart.decimals}
+                unit={chart.unit}
+                refLines={chart.refLines}
+                zones={chart.zones}
+                fitAll={fitAll}
+                ariaLabel={t('personalReports.chartLabel', {
+                  defaultValue: '{{chart}} from {{start}} to {{end}}',
+                  chart: title,
+                  start: formatDay(start),
+                  end: formatDay(end),
                 })}
-              </p>
-            )}
-          </details>
-        </div>
-      )}
+                beyondAxisLabel={(count) =>
+                  t('personalReports.beyondAxis', {
+                    defaultValue: '{{count}} beyond the axis',
+                    count,
+                  })
+                }
+                onZoom={(from, to) =>
+                  onSelectionChange({
+                    kind: 'custom',
+                    start: timeToDay(from),
+                    end: timeToDay(to),
+                  })
+                }
+              />
+            </ChartErrorBoundary>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-400">
+              <span>
+                {hasTrend
+                  ? t('personalReports.trendNote', {
+                      defaultValue:
+                        'Line: {{days}}-day rolling average · dots: each reading',
+                      days: trendWindowDays(start, end),
+                    })
+                  : t('personalReports.lineNote', 'Each dot is one result')}
+                <span className="hidden sm:inline">
+                  {' · '}
+                  {t(
+                    'personalReports.dragHint',
+                    'drag across the chart to zoom'
+                  )}
+                </span>
+              </span>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  className="accent-sky-400"
+                  checked={fitAll}
+                  onChange={(event) => setFitAll(event.target.checked)}
+                />
+                {t('personalReports.fitAll', 'Fit every reading')}
+              </label>
+            </div>
+            <details className="text-xs">
+              <summary className="cursor-pointer text-slate-400 hover:text-slate-100">
+                {t('personalReports.table', {
+                  defaultValue: 'Data table ({{count}} readings)',
+                  defaultValue_one: 'Data table ({{count}} reading)',
+                  count: rows.length,
+                })}
+              </summary>
+              <div className="mt-2 max-h-64 overflow-auto rounded-xl border border-white/10">
+                <table className="w-full text-left tabular-nums text-slate-200">
+                  <thead className="sticky top-0 bg-slate-900 text-slate-400">
+                    <tr>
+                      <th className="px-3 py-1.5 font-medium">
+                        {t('personalReports.tableDate', 'Date')}
+                      </th>
+                      {!single && (
+                        <th className="px-3 py-1.5 font-medium">
+                          {t('personalReports.tableSeries', 'Series')}
+                        </th>
+                      )}
+                      <th className="px-3 py-1.5 text-right font-medium">
+                        {chart.unit}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.slice(0, TABLE_LIMIT).map((row) => (
+                      <tr
+                        key={`${row.label}-${row.t}-${row.v}`}
+                        className="border-t border-white/5"
+                      >
+                        <td className="px-3 py-1">{formatDay(row.t)}</td>
+                        {!single && <td className="px-3 py-1">{row.label}</td>}
+                        <td className="px-3 py-1 text-right">{value(row.v)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {rows.length > TABLE_LIMIT && (
+                <p className="mt-1 text-slate-400">
+                  {t('personalReports.tableLimit', {
+                    defaultValue:
+                      'Showing the newest {{limit}}. Narrow the range to see older readings.',
+                    limit: TABLE_LIMIT,
+                  })}
+                </p>
+              )}
+            </details>
+          </div>
+        )}
+      </div>
     </section>
   );
 };

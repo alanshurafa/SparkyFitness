@@ -13,7 +13,12 @@ import {
 /** Far enough back to mean "everything on record". */
 const HISTORY_START = '1900-01-01';
 
+/** Categories that hold free text or raw payloads have nothing to chart. */
+const UNCHARTABLE_TYPES = new Set(['text', 'json']);
+
 export interface PersonalCategoryData {
+  name: string;
+  displayName: string | null;
   /** The unit the category is stored in, e.g. `mg/dL`. */
   unit: string | null;
   rows: CustomRangeRow[];
@@ -21,23 +26,23 @@ export interface PersonalCategoryData {
 
 /**
  * Full history for the personal reports tab: every check-in row plus every
- * reading of the named custom categories. Each chart filters this in the
+ * reading of every numeric custom category. Each chart filters this in the
  * browser, so changing a chart's range never refetches.
  */
 export const usePersonalReportsData = (
   userId: string | null | undefined,
-  today: string,
-  categoryNames: string[]
+  today: string
 ) => {
   const categoriesQuery = useCustomCategories(userId);
   const checkInQuery = useRecentStandardMeasurements(HISTORY_START, today);
 
   const wanted = useMemo(
     () =>
-      (categoriesQuery.data ?? []).filter((category) =>
-        categoryNames.includes(category.name)
+      (categoriesQuery.data ?? []).filter(
+        (category) =>
+          !UNCHARTABLE_TYPES.has((category.data_type ?? '').toLowerCase())
       ),
-    [categoriesQuery.data, categoryNames]
+    [categoriesQuery.data]
   );
 
   const ranges = useQueries({
@@ -63,6 +68,8 @@ export const usePersonalReportsData = (
     const byName = new Map<string, PersonalCategoryData>();
     wanted.forEach((category, index) => {
       byName.set(category.name, {
+        name: category.name,
+        displayName: category.display_name ?? null,
         unit: category.measurement_type ?? null,
         rows: ranges.rows[index] ?? [],
       });
