@@ -18,13 +18,17 @@ export const PersonalReports = () => {
     today
   );
 
+  // Built once, when the last request lands: with one request per measurement,
+  // rebuilding every chart as each arrives would stall the page.
   const charts = useMemo(
     () =>
-      buildPersonalCharts(checkIns, categories, {
-        unit: weightUnit,
-        fromKg: (value) => convertWeight(value, 'kg', weightUnit),
-      }),
-    [checkIns, categories, convertWeight, weightUnit]
+      isLoading
+        ? []
+        : buildPersonalCharts(checkIns, categories, {
+            unit: weightUnit,
+            fromKg: (value) => convertWeight(value, 'kg', weightUnit),
+          }),
+    [isLoading, checkIns, categories, convertWeight, weightUnit]
   );
 
   return (

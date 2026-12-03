@@ -145,7 +145,11 @@ export const planCharts = (
   categories: CategoryMeta[],
   claimed: ReadonlySet<string>
 ): PlannedChart[] => {
-  const free = categories.filter((category) => !claimed.has(category.name));
+  // In name order, so two names that slug alike always get the same ids
+  // whatever order the server lists them in.
+  const free = categories
+    .filter((category) => !claimed.has(category.name))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
   const families = new Map<
     string,
