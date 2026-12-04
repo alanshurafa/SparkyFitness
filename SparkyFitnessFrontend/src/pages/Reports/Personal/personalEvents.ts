@@ -149,23 +149,27 @@ export const layoutEvents = (
     (item, index) => index > 0 && item.x - placed[index - 1]!.x < CROWDED_PX
   );
 
+  // Newest first: where two major marks or their details would collide, the
+  // later one is the one still in force, so it is the one that stays.
   const marks: EventMark[] = [];
-  let lastMajor = -Infinity;
-  let lastLabel = -Infinity;
-  for (const item of placed) {
+  let nextMajor = Infinity;
+  let nextLabel = Infinity;
+  for (let index = placed.length - 1; index >= 0; index--) {
+    const item = placed[index]!;
     if (item.event.major) {
-      if (item.x - lastMajor < MAJOR_GAP_PX) continue;
-      lastMajor = item.x;
+      if (nextMajor - item.x < MAJOR_GAP_PX) continue;
+      nextMajor = item.x;
       const labelled =
         !crowded &&
         item.event.detail !== undefined &&
-        item.x - lastLabel >= LABEL_GAP_PX;
-      if (labelled) lastLabel = item.x;
+        nextLabel - item.x >= LABEL_GAP_PX;
+      if (labelled) nextLabel = item.x;
       marks.push({ ...item, labelled });
     } else if (!crowded) {
       marks.push({ ...item, labelled: false });
     }
   }
+  marks.reverse();
 
   const labels = [...new Set(events.map((event) => event.label))];
   return {
