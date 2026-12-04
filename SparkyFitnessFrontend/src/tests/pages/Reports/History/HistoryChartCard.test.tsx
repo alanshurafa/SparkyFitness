@@ -59,6 +59,21 @@ describe('HistoryChartCard', () => {
     expect(onChange).toHaveBeenCalledWith({ kind: 'preset', preset: '30d' });
   });
 
+  it('leaves out the unit beside a title that already ends with it', () => {
+    render(
+      <HistoryChartCard
+        chart={{ ...chart, title: 'Body Fat %', unit: '%' }}
+        selection={{ kind: 'preset', preset: 'all' }}
+        onSelectionChange={jest.fn()}
+        today="2026-03-31"
+        formatDay={(t) => timeToDay(t)}
+      />
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Body Fat %' })
+    ).toBeInTheDocument();
+  });
+
   it('offers the whole history when nothing falls in the range', () => {
     const onChange = renderCard({
       kind: 'custom',

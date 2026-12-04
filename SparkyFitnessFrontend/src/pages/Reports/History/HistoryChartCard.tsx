@@ -134,7 +134,8 @@ export const HistoryChartCard = ({
       <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
         <CardTitle className="text-lg">
           {chart.title}
-          {chart.unit && (
+          {/* "Body Fat %" already names its unit. */}
+          {chart.unit && !chart.title.endsWith(chart.unit) && (
             <span className="ml-2 text-sm font-normal text-muted-foreground">
               {chart.unit}
             </span>
