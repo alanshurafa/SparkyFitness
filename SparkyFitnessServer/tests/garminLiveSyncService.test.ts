@@ -114,6 +114,15 @@ describe('resolveGarminWindow', () => {
 
 describe('syncGarminNow', () => {
   it('syncs the window, stamps last_sync_at and returns before and after', async () => {
+    vi.mocked(getDailyHealthMetrics).mockResolvedValue([
+      {
+        entry_date: TODAY,
+        source_provider: 'garmin',
+        total_steps: 1000,
+        total_calories: 1500,
+        total_calories_captured_at: NOW,
+      },
+    ] as unknown as Awaited<ReturnType<typeof getDailyHealthMetrics>>);
     vi.mocked(exerciseEntryDb.getExerciseDiaryRange)
       .mockResolvedValueOnce({ entries: [summaryRow(100)], sets: [] })
       .mockResolvedValueOnce({
@@ -153,7 +162,17 @@ describe('syncGarminNow', () => {
     ).toHaveBeenCalled();
     expect(result).toMatchObject({
       outcome: 'synced',
-      before: { days: [{ activeCaloriesEntry: 100, workouts: 0 }] },
+      before: {
+        days: [
+          {
+            activeCaloriesEntry: 100,
+            workouts: 0,
+            steps: 1000,
+            totalCalories: 1500,
+            totalCapturedAt: NOW,
+          },
+        ],
+      },
       after: { days: [{ activeCaloriesEntry: 250, workouts: 1 }] },
     });
   });
