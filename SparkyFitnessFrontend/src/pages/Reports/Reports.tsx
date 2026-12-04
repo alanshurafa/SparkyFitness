@@ -58,6 +58,7 @@ import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
 import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
+import { HistoryReport } from '@/pages/Reports/History/HistoryReport';
 
 /**
  * Reports > Fasting with its own data, so the other reports never wait for it
@@ -531,7 +532,7 @@ const Reports = () => {
           onEndDateChange={handleEndDateChange}
           activeTab={activeTab}
           onTabChange={handleTabChange}
-          showDateRange={activeTab !== 'compare'}
+          showDateRange={activeTab !== 'compare' && activeTab !== 'history'}
         />
       ) : (
         <div>
@@ -543,6 +544,14 @@ const Reports = () => {
         <div className="w-full animate-in fade-in duration-500">
           <ChartErrorBoundary>
             <CompareReport />
+          </ChartErrorBoundary>
+        </div>
+      ) : activeTab === 'history' ? (
+        // History loads each measurement's whole record and gives every chart
+        // its own range, so it skips this page's range and loading gate.
+        <div className="w-full animate-in fade-in duration-500">
+          <ChartErrorBoundary>
+            <HistoryReport />
           </ChartErrorBoundary>
         </div>
       ) : activeTab === 'custom' ? (

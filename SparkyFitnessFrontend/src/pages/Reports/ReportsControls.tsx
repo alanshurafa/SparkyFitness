@@ -13,6 +13,7 @@ import {
   Heart,
   GitCompareArrows,
   SlidersHorizontal,
+  History,
   type LucideIcon,
 } from 'lucide-react';
 import { filterByFeature, type FeatureKey } from '@workspace/shared';
@@ -106,6 +107,11 @@ const ReportsControls = ({
       id: 'table',
       label: t('reports.tableTab', 'Table'),
       icon: TableIcon,
+    },
+    {
+      id: 'history',
+      label: t('reports.historyTab', 'History'),
+      icon: History,
     },
     {
       id: 'custom',

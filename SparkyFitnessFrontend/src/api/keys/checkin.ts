@@ -4,6 +4,8 @@ export const checkInKeys = {
     [...checkInKeys.all, 'customCategories', userId] as const,
   vo2MaxCustom: (startDate: string, endDate: string, userId?: string) =>
     [...checkInKeys.all, 'vo2MaxCustom', startDate, endDate, userId] as const,
+  historyRange: (categoryId: string, endDate: string, userId?: string) =>
+    [...checkInKeys.all, 'historyRange', categoryId, endDate, userId] as const,
   recentCustom: () => [...checkInKeys.all, 'recentCustom'] as const,
   recentStandard: (startDate: string, endDate: string) =>
     [...checkInKeys.all, 'recentStandard', startDate, endDate] as const,
