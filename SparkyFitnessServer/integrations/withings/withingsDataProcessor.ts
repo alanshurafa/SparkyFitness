@@ -3,7 +3,12 @@ import { log } from '../../config/logging.js';
 import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import sleepRepository from '../../models/sleepRepository.js';
-import { instantToDay, isValidTimeZone } from '@workspace/shared';
+import {
+  addDays,
+  instantHourMinute,
+  instantToDay,
+  isValidTimeZone,
+} from '@workspace/shared';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
 import type {
   WithingsCustomMeasurement,
@@ -20,6 +25,9 @@ const WITHINGS_METRIC_MAPPING = {
     type: 'check_in_measurement',
     column: 'weight',
     frequency: 'Daily',
+    // The check-in keeps one weight a day and no source. Each weigh-in is
+    // also kept here, with its own time and "Withings" as its source.
+    readingCategory: 'Weight (Withings)',
   },
   4: {
     name: 'Height',
@@ -55,15 +63,19 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Diastolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
-    frequency: 'Hourly',
+    // Its own category: sharing one with systolic, both land on the same
+    // day, hour and source, and the second replaced the first.
+    categoryName: 'Blood Pressure Diastolic (Withings)',
+    frequency: 'All',
+    everyReading: true,
   },
   10: {
     name: 'Systolic Blood Pressure',
     unit: 'mmHg',
     type: 'custom_measurement',
-    categoryName: 'Blood Pressure',
-    frequency: 'Hourly',
+    categoryName: 'Blood Pressure Systolic (Withings)',
+    frequency: 'All',
+    everyReading: true,
   },
   11: {
     name: 'Heart Pulse',
@@ -337,6 +349,15 @@ async function processWithingsMeasures(
     const entryDate = instantToDay(timestamp * 1000, timezone); // Convert Unix timestamp to YYYY-MM-DD
     const measurementsToUpsert = {};
     const customMeasurementsToUpsert = [];
+    const readingsToKeep: WithingsCustomMeasurement[] = [];
+    const readingAt = {
+      entryDate: entryDate,
+      // The hour in the same zone as the day, so a reading sits where it
+      // was taken.
+      entryHour: instantHourMinute(timestamp * 1000, timezone).hour,
+      entryTimestamp: new Date(timestamp * 1000).toISOString(),
+      frequency: 'All',
+    };
     for (const measure of group.measures) {
       // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
       const metricInfo = WITHINGS_METRIC_MAPPING[measure.type];
@@ -357,6 +378,24 @@ async function processWithingsMeasures(
         if (metricInfo.type === 'check_in_measurement' && metricInfo.column) {
           // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
           measurementsToUpsert[metricInfo.column] = value;
+          if (metricInfo.readingCategory) {
+            readingsToKeep.push({
+              categoryName: metricInfo.readingCategory,
+              value: value,
+              unit: metricInfo.sparky_unit,
+              ...readingAt,
+            });
+          }
+        } else if (
+          metricInfo.type === 'custom_measurement' &&
+          metricInfo.everyReading
+        ) {
+          readingsToKeep.push({
+            categoryName: metricInfo.categoryName,
+            value: value,
+            unit: metricInfo.unit,
+            ...readingAt,
+          });
         } else if (
           metricInfo.type === 'custom_measurement' &&
           metricInfo.categoryName
@@ -399,6 +438,19 @@ async function processWithingsMeasures(
         customMeasurement,
         'Withings'
       );
+    }
+    // Readings kept one by one. A failure here is logged and must not stop
+    // the rest of the sync: the check-in weight above has already landed.
+    for (const reading of readingsToKeep) {
+      try {
+        await keepReadingOnce(userId, createdByUserId, reading, 'Withings');
+      } catch (error) {
+        log(
+          'error',
+          `Could not keep the Withings reading for '${reading.categoryName}' on ${reading.entryDate} for user ${userId}:`,
+          error
+        );
+      }
     }
   }
 }
@@ -829,6 +881,66 @@ async function upsertCustomMeasurementLogic(
     frequency,
     source
   );
+}
+/**
+ * Stores one reading in a category that keeps every reading, unless a
+ * reading taken at the same instant is already there. A sync fetches the last
+ * week each time, and the same reading may also have arrived from an export
+ * or another import, so the instant is what makes a reading the same one,
+ * whatever its source. Returns whether a row was written.
+ */
+async function keepReadingOnce(
+  userId: string,
+  createdByUserId: string,
+  reading: WithingsCustomMeasurement,
+  source: string
+): Promise<boolean> {
+  const categories = await measurementRepository.getCustomCategories(userId);
+  let category = categories.find(
+    (cat: { name: string }) => cat.name === reading.categoryName
+  );
+  if (!category) {
+    category = await measurementRepository.createCustomCategory({
+      user_id: userId,
+      name: reading.categoryName,
+      frequency: 'All',
+      measurement_type: reading.unit ?? 'health',
+      data_type: 'numeric',
+      created_by_user_id: createdByUserId,
+    });
+    log(
+      'info',
+      `Created new custom category '${reading.categoryName}' for user ${userId}.`
+    );
+  }
+  const at = Date.parse(reading.entryTimestamp);
+  // A day either side: the stored day of an earlier copy may have been
+  // worked out in another time zone.
+  const nearby = await measurementRepository.getCustomMeasurementsByDateRange(
+    userId,
+    category.id,
+    addDays(reading.entryDate, -1),
+    addDays(reading.entryDate, 1)
+  );
+  const alreadyThere = nearby.some(
+    (row: { timestamp: Date | string | null }) =>
+      row.timestamp !== null &&
+      Math.abs(new Date(row.timestamp).getTime() - at) < 1000
+  );
+  if (alreadyThere) return false;
+  await measurementRepository.upsertCustomMeasurement(
+    userId,
+    createdByUserId,
+    category.id,
+    reading.value,
+    reading.entryDate,
+    reading.entryHour,
+    reading.entryTimestamp,
+    null, // notes
+    'All',
+    source
+  );
+  return true;
 }
 async function processWithingsActivity(
   userId: string,
