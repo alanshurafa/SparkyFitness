@@ -11,10 +11,10 @@ import { log } from '../config/logging.js';
 import moment from 'moment';
 import garminService from '../services/garminService.js';
 import {
-  getGarminSyncPhaseErrors,
   isGarminServiceUnreachable,
   type GarminSyncResult,
 } from '../services/garminSyncResult.js';
+import { recordGarminManualSync } from '../services/garminLastSync.js';
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
@@ -513,24 +513,7 @@ router.post(
         return;
       }
       const result = await started.running;
-      const failedPhases = getGarminSyncPhaseErrors(result);
-      // Update the last sync timestamp
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
-      if (provider && failedPhases.length === 0) {
-        await externalProviderRepository.updateProviderLastSync(
-          provider.id,
-          new Date()
-        );
-      } else if (failedPhases.length > 0) {
-        log(
-          'warn',
-          `[garminRoutes] Skipping Garmin last_sync_at update for user ${userId}; failed phases: ${failedPhases.join(', ')}`
-        );
-      }
+      const failedPhases = await recordGarminManualSync(userId, result);
       const body: GarminManualSyncResponse = {
         ...result,
         failedPhases,
