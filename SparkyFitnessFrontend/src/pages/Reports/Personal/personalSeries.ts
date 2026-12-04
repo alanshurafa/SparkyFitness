@@ -178,11 +178,11 @@ export const smoothingDays = (spanMs: number): number => {
 };
 
 /**
- * Centered rolling mean, split into segments wherever readings stop for long
- * enough that joining them would invent a trend. Display only: statistics use
- * the readings themselves.
+ * Centered rolling mean in runs: a new run starts wherever readings stop for
+ * long enough that the average has nothing to stand on, and a lone reading is
+ * a run of one. Display only: statistics use the readings themselves.
  */
-export const rollingMean = (
+export const rollingMeanRuns = (
   points: SeriesPoint[],
   windowMs: number
 ): SeriesPoint[][] => {
@@ -211,7 +211,97 @@ export const rollingMean = (
     current.push({ t: point.t, v: sum / (right - left) });
   }
   segments.push(current);
-  return segments.filter((segment) => segment.length > 1);
+  return segments;
+};
+
+/**
+ * The runs of the rolling mean that hold an average of their own (two points
+ * or more). What a value is read from; drawing joins every run instead.
+ */
+export const rollingMean = (
+  points: SeriesPoint[],
+  windowMs: number
+): SeriesPoint[][] =>
+  rollingMeanRuns(points, windowMs).filter((segment) => segment.length > 1);
+
+/**
+ * The part of `runs` a view of [from, to] needs: every point inside it, plus
+ * the nearest point on each side, so a line runs off the edge of the plot
+ * instead of stopping short of it. Run boundaries are kept.
+ */
+export const runsNear = (
+  runs: SeriesPoint[][],
+  from: number,
+  to: number
+): SeriesPoint[][] => {
+  const near: SeriesPoint[][] = [];
+  let before: { point: SeriesPoint; run: number } | null = null;
+  let lastRun = -1;
+  const add = (point: SeriesPoint, run: number) => {
+    if (run !== lastRun) {
+      near.push([]);
+      lastRun = run;
+    }
+    near[near.length - 1]!.push(point);
+  };
+  for (let run = 0; run < runs.length; run++) {
+    for (const point of runs[run]!) {
+      if (point.t < from) {
+        before = { point, run };
+        continue;
+      }
+      if (before) {
+        add(before.point, before.run);
+        before = null;
+      }
+      add(point, run);
+      if (point.t > to) return near;
+    }
+  }
+  return near;
+};
+
+export interface JoinedLine {
+  /** SVG path data for the whole line. */
+  d: string;
+  head: SeriesPoint;
+  tail: SeriesPoint;
+}
+
+/**
+ * One continuous line through every run. Inside a run the points are joined
+ * directly. Across a break an S-shaped curve eases from the end of one run to
+ * the start of the next: it is drawn, not measured, and it never rises above
+ * or dips below the two values it joins. Nothing is drawn before the first
+ * point or after the last. Null when there are not two points to join.
+ */
+export const joinedLine = (
+  runs: SeriesPoint[][],
+  x: (t: number) => number,
+  y: (v: number) => number
+): JoinedLine | null => {
+  let d = '';
+  let head: SeriesPoint | null = null;
+  let tail: SeriesPoint | null = null;
+  for (const run of runs) {
+    for (let i = 0; i < run.length; i++) {
+      const point = run[i]!;
+      const px = x(point.t).toFixed(1);
+      const py = y(point.v).toFixed(1);
+      if (!tail) {
+        d = `M${px},${py}`;
+      } else if (i > 0) {
+        d += `L${px},${py}`;
+      } else {
+        const middle = ((x(tail.t) + x(point.t)) / 2).toFixed(1);
+        d += `C${middle},${y(tail.v).toFixed(1)} ${middle},${py} ${px},${py}`;
+      }
+      head ??= point;
+      tail = point;
+    }
+  }
+  if (!head || !tail || head === tail) return null;
+  return { d, head, tail };
 };
 
 const quantile = (sorted: number[], q: number): number => {

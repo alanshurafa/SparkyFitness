@@ -13,10 +13,12 @@ import {
   ZONE_COLORS,
   formatDay,
   formatValue,
+  joinedLine,
   nearestPoint,
   niceTicks,
   pointsInRange,
-  rollingMean,
+  rollingMeanRuns,
+  runsNear,
   smoothingDays,
   timeTicks,
   valueDomain,
@@ -168,17 +170,22 @@ export const TrendChart = ({
       if (newest) anchors.push(newest.v);
     }
     const [low, high] = valueDomain(values, anchors, fitAll);
-    const means = series.map((item) =>
-      item.mode === 'trend'
-        ? rollingMean(
-            pointsInRange(item.points, start - windowMs, end + windowMs),
-            windowMs
+    // The average over everything on record, then the stretch this view
+    // shows: a line that has readings beyond the view runs off its edge.
+    // A measure with no reading in view has nothing to set the scale by, so
+    // it gets no line here.
+    const runs = series.map((item, index) =>
+      item.mode === 'trend' && (visible[index]?.length ?? 0) > 0
+        ? runsNear(
+            rollingMeanRuns(item.points, windowMs),
+            start - windowMs,
+            end + windowMs
           )
         : []
     );
     let outside = 0;
     for (const value of values) if (value < low || value > high) outside++;
-    return { span, visible, low, high, means, outside };
+    return { span, visible, low, high, runs, outside };
   }, [series, start, end, refLines, fitAll]);
 
   const x = (t: number) => margin.left + ((t - start) / model.span) * plotWidth;
@@ -451,32 +458,28 @@ export const TrendChart = ({
             <g clipPath={`url(#${clipId})`}>
               {series.map((item, index) => {
                 const points = model.visible[index] ?? [];
-                const segments = model.means[index] ?? [];
+                // One line through every stretch of readings, eased across
+                // the breaks between them.
+                const trend =
+                  item.mode === 'trend'
+                    ? joinedLine(model.runs[index] ?? [], x, clampY)
+                    : null;
                 // Readings per pixel decide how loud each dot may be.
                 const crowding = points.length / plotWidth;
                 const shaped = marked && crowding <= 0.4;
                 const stroke = zoned ? `url(#${zoneStrokeId})` : item.color;
                 return (
                   <g key={item.id}>
-                    {single &&
-                      !zoned &&
-                      item.mode === 'trend' &&
-                      segments.map((segment, segmentIndex) => {
-                        const head = segment[0];
-                        const tail = lastOf(segment);
-                        if (!head || !tail) return null;
-                        return (
-                          <path
-                            key={`area-${segmentIndex}`}
-                            d={`${linePath(segment, x, clampY)}L${x(
-                              tail.t
-                            ).toFixed(1)},${baseline}L${x(head.t).toFixed(
-                              1
-                            )},${baseline}Z`}
-                            fill={`url(#${washId})`}
-                          />
-                        );
-                      })}
+                    {single && !zoned && trend && (
+                      <path
+                        d={`${trend.d}L${x(trend.tail.t).toFixed(
+                          1
+                        )},${baseline}L${x(trend.head.t).toFixed(
+                          1
+                        )},${baseline}Z`}
+                        fill={`url(#${washId})`}
+                      />
+                    )}
                     {item.mode === 'trend' &&
                       points.map((point, pointIndex) =>
                         shaped ? (
@@ -501,18 +504,16 @@ export const TrendChart = ({
                         )
                       )}
                     <g filter={`url(#${glowId})`}>
-                      {item.mode === 'trend' &&
-                        segments.map((segment, segmentIndex) => (
-                          <path
-                            key={`mean-${segmentIndex}`}
-                            d={linePath(segment, x, clampY)}
-                            fill="none"
-                            stroke={stroke}
-                            strokeWidth={2.25}
-                            strokeLinejoin="round"
-                            strokeLinecap="round"
-                          />
-                        ))}
+                      {trend && (
+                        <path
+                          d={trend.d}
+                          fill="none"
+                          stroke={stroke}
+                          strokeWidth={2.25}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                        />
+                      )}
                       {item.mode === 'line' && points.length > 1 && (
                         <path
                           d={linePath(points, x, clampY)}

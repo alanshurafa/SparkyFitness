@@ -12,10 +12,13 @@ import {
   type SeriesPoint,
   formatDay,
   formatValue,
+  joinedLine,
   nearestPoint,
   niceTicks,
   pointsInRange,
   rollingMean,
+  rollingMeanRuns,
+  runsNear,
   smoothingDays,
   timeTicks,
   valueDomain,
@@ -55,18 +58,6 @@ interface Hover {
   t: number;
   rows: { lane: number; point: SeriesPoint }[];
 }
-
-const linePath = (
-  points: SeriesPoint[],
-  x: (t: number) => number,
-  y: (v: number) => number
-): string =>
-  points
-    .map(
-      (point, index) =>
-        `${index === 0 ? 'M' : 'L'}${x(point.t).toFixed(1)},${y(point.v).toFixed(1)}`
-    )
-    .join('');
 
 const signed = (value: number): string =>
   `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatValue(Math.abs(value), 1)}%`;
@@ -140,8 +131,21 @@ export const CompareChart = ({
         newest ? [newest.v] : [],
         false
       );
-      // What the line is drawn from: the average where there is one.
+      // What a value is read from: the average where there is one.
       const drawn = lane.mode === 'trend' ? means : [visible];
+      // What the line is drawn through: every stretch of the average, joined
+      // across the breaks, and running off the edge where readings go on.
+      // With no reading in view there is no scale to draw it on.
+      const runs =
+        lane.mode !== 'trend'
+          ? [visible]
+          : visible.length > 0
+            ? runsNear(
+                rollingMeanRuns(lane.points, windowMs),
+                start - windowMs,
+                end + windowMs
+              )
+            : [];
       let base: number | null = null;
       for (const segment of drawn) {
         const first = segment.find((point) => point.t >= start);
@@ -156,13 +160,14 @@ export const CompareChart = ({
         lane.mode === 'trend'
           ? means.flat().filter((point) => point.t >= start && point.t <= end)
           : visible;
-      return { visible, means, drawn, traced, low, high, newest, base };
+      return { visible, means, drawn, runs, traced, low, high, newest, base };
     });
     const change: number[] = [0];
     for (const lane of data) {
       const { base } = lane;
       if (base === null) continue;
-      for (const segment of lane.drawn) {
+      // Every point the line passes through, lone readings included.
+      for (const segment of lane.runs) {
         for (const point of segment) {
           if (point.t >= start && point.t <= end) {
             change.push((point.v / base - 1) * 100);
@@ -384,20 +389,14 @@ export const CompareChart = ({
                             opacity={0.45}
                           />
                         ))}
-                      {data.drawn.map(
-                        (segment, segmentIndex) =>
-                          segment.length > 1 && (
-                            <path
-                              key={segmentIndex}
-                              d={linePath(segment, x, y)}
-                              fill="none"
-                              stroke={lane.color}
-                              strokeWidth={2}
-                              strokeLinejoin="round"
-                              strokeLinecap="round"
-                            />
-                          )
-                      )}
+                      <path
+                        d={joinedLine(data.runs, x, y)?.d ?? ''}
+                        fill="none"
+                        stroke={lane.color}
+                        strokeWidth={2}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
                       {lane.mode === 'line' &&
                         data.visible.length <= 120 &&
                         data.visible.map((point) => (
@@ -458,20 +457,14 @@ export const CompareChart = ({
                     const y = (v: number) => changeY((v / base - 1) * 100);
                     return (
                       <g key={lane.key}>
-                        {data.drawn.map(
-                          (segment, segmentIndex) =>
-                            segment.length > 1 && (
-                              <path
-                                key={segmentIndex}
-                                d={linePath(segment, x, y)}
-                                fill="none"
-                                stroke={lane.color}
-                                strokeWidth={2}
-                                strokeLinejoin="round"
-                                strokeLinecap="round"
-                              />
-                            )
-                        )}
+                        <path
+                          d={joinedLine(data.runs, x, y)?.d ?? ''}
+                          fill="none"
+                          stroke={lane.color}
+                          strokeWidth={2}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                        />
                         {lane.mode === 'line' &&
                           data.visible.length <= 60 &&
                           data.visible.map((point) => (
