@@ -16,7 +16,6 @@ export interface LatestReleaseResponse {
 
 interface AppSetupProps {
   setLatestRelease: React.Dispatch<React.SetStateAction<ReleaseInfo | null>>;
-  setShowNewReleaseDialog: (show: boolean) => void;
   setAnnouncement: React.Dispatch<
     React.SetStateAction<AnnouncementInfo | null>
   >;
@@ -25,7 +24,6 @@ interface AppSetupProps {
 
 const AppSetup = ({
   setLatestRelease,
-  setShowNewReleaseDialog,
   setAnnouncement,
   setShowAnnouncementDialog,
 }: AppSetupProps): null => {
@@ -50,17 +48,10 @@ const AppSetup = ({
     if (!loading && user && isSuccess && releaseData) {
       info(loggingLevel, 'Latest GitHub release data fetched:', releaseData);
 
+      // This build is not the upstream release, so a newer upstream version
+      // is never announced on its own. Its notes stay one click away, on
+      // "What's New" in the footer.
       setLatestRelease(releaseData);
-
-      const dismissedVersion = localStorage.getItem('dismissedReleaseVersion');
-
-      if (
-        releaseData.isNewVersionAvailable &&
-        dismissedVersion !== releaseData.version
-      ) {
-        info(loggingLevel, 'Showing new release dialog.');
-        setShowNewReleaseDialog(true);
-      }
     }
 
     if (!loading && user && isAnnouncementSuccess && announcementData) {
@@ -101,7 +92,6 @@ const AppSetup = ({
     announcementData,
     loggingLevel,
     setLatestRelease,
-    setShowNewReleaseDialog,
     setAnnouncement,
     setShowAnnouncementDialog,
   ]);

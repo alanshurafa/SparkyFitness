@@ -26,6 +26,12 @@ import {
   zoneSpans,
 } from './personalSeries';
 import { CHART_SURFACE } from './personalChartConfig';
+import {
+  type ChartEvent,
+  eventNear,
+  eventsInRange,
+  layoutEvents,
+} from './personalEvents';
 import { MARK_COUNT, markOf, markPath } from './personalSources';
 
 export interface ChartSeries {
@@ -43,6 +49,8 @@ export interface ChartSeries {
 export interface ChartRefLine {
   value: number;
   label: string;
+  /** A goal is drawn in the "good" colour; other lines stay neutral. */
+  tone?: 'goal';
 }
 
 interface TrendChartProps {
@@ -65,12 +73,17 @@ interface TrendChartProps {
    * was recording.
    */
   sourceOrder?: readonly string[];
+  /** Moments to mark along the top of the plot, oldest first. */
+  events?: readonly ChartEvent[];
 }
 
 // The tab always draws on its own dark panel, so the chrome is fixed.
 const INK = 'rgba(226, 232, 240, 0.62)';
 const TEXT = '#f1f5f9';
 const GRID = 'rgba(148, 163, 184, 0.14)';
+/** Event marks: brighter than the axis ink, and no series' colour. */
+const EVENT = '#e2e8f0';
+const NO_EVENTS: readonly ChartEvent[] = [];
 /** Height of one source's strip under the axis, and the room above them. */
 const STRIP_STEP = 9;
 const STRIP_GAP = 12;
@@ -88,6 +101,7 @@ interface Hover {
   x: number;
   t: number;
   rows: { id: string; label: string; color: string; point: SeriesPoint }[];
+  event: ChartEvent | null;
 }
 
 const NO_SOURCES: readonly string[] = [];
@@ -117,6 +131,7 @@ export const TrendChart = ({
   beyondAxisLabel,
   onZoom,
   sourceOrder = NO_SOURCES,
+  events = NO_EVENTS,
 }: TrendChartProps) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -146,8 +161,13 @@ export const TrendChart = ({
   const single = series.length === 1;
   const zoned = single && zones !== undefined;
   const narrow = width > 0 && width < 480;
+  const shownEvents = useMemo(
+    () => eventsInRange(events, start, end),
+    [events, start, end]
+  );
   const margin = {
-    top: 16,
+    // Event marks write their detail above the plot.
+    top: shownEvents.length > 0 ? 24 : 16,
     right: single ? (narrow ? 50 : 60) : narrow ? 8 : 16,
     bottom: 28 + stripsHeight,
     left: narrow ? 38 : 48,
@@ -249,6 +269,8 @@ export const TrendChart = ({
         best = candidate;
       }
     }
+    // An event counts as "under the pointer" within about six pixels.
+    const nearEvent = eventNear(shownEvents, t, (model.span / plotWidth) * 6);
     if (!best) {
       setHover(null);
       return;
@@ -269,7 +291,7 @@ export const TrendChart = ({
         });
       }
     });
-    setHover({ x: x(anchor), t: anchor, rows });
+    setHover({ x: x(anchor), t: anchor, rows, event: nearEvent });
   };
 
   const handleDown = (event: ReactPointerEvent<SVGRectElement>) => {
@@ -290,6 +312,10 @@ export const TrendChart = ({
   const lastOf = (points: SeriesPoint[]) => points[points.length - 1];
   const endPoint = single ? lastOf(model.visible[0] ?? []) : undefined;
   const firstSeries = series[0];
+  const eventLayout = layoutEvents(shownEvents, x);
+  const plotRight = margin.left + plotWidth;
+  const labelAnchor = (px: number): 'start' | 'middle' | 'end' =>
+    px < margin.left + 20 ? 'start' : px > plotRight - 20 ? 'end' : 'middle';
 
   return (
     <div ref={wrapRef} className="relative w-full select-none">
@@ -431,29 +457,34 @@ export const TrendChart = ({
               </text>
             ))}
 
-            {(refLines ?? []).map((line) => (
-              <g key={line.label}>
-                <line
-                  x1={margin.left}
-                  x2={margin.left + plotWidth}
-                  y1={y(line.value)}
-                  y2={y(line.value)}
-                  stroke={INK}
-                  strokeWidth={1}
-                  strokeDasharray="5 4"
-                  opacity={0.7}
-                />
-                <text
-                  x={margin.left + plotWidth - 4}
-                  y={y(line.value) - 4}
-                  fontSize={10}
-                  textAnchor="end"
-                  fill={INK}
-                >
-                  {line.label}
-                </text>
-              </g>
-            ))}
+            {(refLines ?? []).map((line) => {
+              const goal = line.tone === 'goal';
+              // A goal's label sits at the left, clear of the newest reading.
+              return (
+                <g key={line.label}>
+                  <line
+                    x1={margin.left}
+                    x2={margin.left + plotWidth}
+                    y1={y(line.value)}
+                    y2={y(line.value)}
+                    stroke={goal ? ZONE_COLORS.good : INK}
+                    strokeWidth={goal ? 1.5 : 1}
+                    strokeDasharray="5 4"
+                    opacity={goal ? 0.9 : 0.7}
+                  />
+                  <text
+                    x={goal ? margin.left + 6 : margin.left + plotWidth - 4}
+                    y={y(line.value) - 5}
+                    fontSize={goal ? 11 : 10}
+                    fontWeight={goal ? 600 : 400}
+                    textAnchor={goal ? 'start' : 'end'}
+                    fill={goal ? ZONE_COLORS.good : INK}
+                  >
+                    {line.label}
+                  </text>
+                </g>
+              );
+            })}
 
             <g clipPath={`url(#${clipId})`}>
               {series.map((item, index) => {
@@ -583,6 +614,90 @@ export const TrendChart = ({
               );
             })}
 
+            {eventLayout && (
+              <g pointerEvents="none">
+                {eventLayout.band && (
+                  <>
+                    <rect
+                      x={eventLayout.band.from - 1}
+                      y={margin.top}
+                      width={
+                        Math.max(
+                          2,
+                          eventLayout.band.to - eventLayout.band.from
+                        ) + 2
+                      }
+                      height={5}
+                      rx={1.5}
+                      fill={EVENT}
+                      opacity={0.55}
+                    />
+                    <text
+                      x={
+                        labelAnchor(eventLayout.band.to) === 'end'
+                          ? eventLayout.band.to + 1
+                          : eventLayout.band.from - 1
+                      }
+                      y={margin.top - 7}
+                      fontSize={10}
+                      textAnchor={
+                        labelAnchor(eventLayout.band.to) === 'end'
+                          ? 'end'
+                          : 'start'
+                      }
+                      fill={INK}
+                    >
+                      {eventLayout.band.label}
+                    </text>
+                  </>
+                )}
+                {eventLayout.marks.map((mark) =>
+                  mark.event.major ? (
+                    <g key={`${mark.event.t}-${mark.event.label}`}>
+                      <line
+                        x1={mark.x}
+                        x2={mark.x}
+                        y1={margin.top}
+                        y2={baseline}
+                        stroke={EVENT}
+                        strokeWidth={1}
+                        strokeDasharray="2 4"
+                        opacity={0.32}
+                      />
+                      <path
+                        d={`M${(mark.x - 4.5).toFixed(1)},${margin.top}h9l-4.5,8z`}
+                        fill={EVENT}
+                      />
+                      {mark.labelled && (
+                        <text
+                          x={mark.x}
+                          y={margin.top - 7}
+                          fontSize={10}
+                          textAnchor={labelAnchor(mark.x)}
+                          fill={INK}
+                          style={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {mark.event.detail}
+                        </text>
+                      )}
+                    </g>
+                  ) : (
+                    <line
+                      key={`${mark.event.t}-${mark.event.label}`}
+                      x1={mark.x}
+                      x2={mark.x}
+                      y1={margin.top}
+                      y2={margin.top + 7}
+                      stroke={EVENT}
+                      strokeWidth={1.5}
+                      strokeLinecap="round"
+                      opacity={0.8}
+                    />
+                  )
+                )}
+              </g>
+            )}
+
             {endPoint && firstSeries && (
               <g>
                 <circle
@@ -708,6 +823,18 @@ export const TrendChart = ({
               )}
             </div>
           ))}
+          {hover.event && (
+            <div className="mt-1 flex items-center gap-2 border-t border-white/10 pt-1 leading-5">
+              <svg width="9" height="8" viewBox="0 0 9 8" aria-hidden="true">
+                <path d="M0,0h9l-4.5,8z" fill={EVENT} />
+              </svg>
+              <span className="font-semibold">{hover.event.label}</span>
+              {hover.event.detail && (
+                <span className="tabular-nums">{hover.event.detail}</span>
+              )}
+              <span className="text-slate-400">{formatDay(hover.event.t)}</span>
+            </div>
+          )}
         </div>
       )}
 

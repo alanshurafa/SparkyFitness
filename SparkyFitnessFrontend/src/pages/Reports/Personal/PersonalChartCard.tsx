@@ -4,6 +4,8 @@ import { ChartErrorBoundary } from '@/pages/Errors/ChartErrorFallback';
 import { RangeControl } from './RangeControl';
 import { type ChartGroupId, chartAnchor } from './personalChartConfig';
 import { type ChartRefLine, type ChartSeries, TrendChart } from './TrendChart';
+import { type ChartEvent, eventsInRange } from './personalEvents';
+import { goalProgress } from './personalGoal';
 import {
   type ChartZones,
   type RangeSelection,
@@ -37,6 +39,10 @@ export interface BuiltChart {
   series: ChartSeries[];
   refLines?: ChartRefLine[];
   zones?: ChartZones;
+  /** Moments marked along the top of the chart, oldest first. */
+  events?: readonly ChartEvent[];
+  /** A goal for the chart's one series, in the chart's unit. */
+  goal?: number;
 }
 
 interface PersonalChartCardProps {
@@ -150,6 +156,117 @@ export const PersonalChartCard = ({
   const hasTrend = chart.series.some((series) => series.mode === 'trend');
   const value = (v: number) => formatValue(v, chart.decimals);
   const title = t(`personalReports.charts.${chart.id}.title`, chart.title);
+
+  const goalLabel =
+    chart.goal === undefined
+      ? null
+      : t('personalReports.goal.line', {
+          defaultValue: 'Goal {{value}}',
+          value: formatValue(chart.goal, chart.decimals),
+        });
+  const refLines = useMemo<ChartRefLine[] | undefined>(
+    () =>
+      chart.goal === undefined || goalLabel === null
+        ? chart.refLines
+        : [
+            ...(chart.refLines ?? []),
+            { value: chart.goal, label: goalLabel, tone: 'goal' },
+          ],
+    [chart.refLines, chart.goal, goalLabel]
+  );
+  // The pace is read from everything on record, whatever range is showing.
+  const progress = useMemo(
+    () =>
+      chart.series.length === 1
+        ? goalProgress(chart.series[0]?.points ?? [], chart.goal, now)
+        : null,
+    [chart.series, chart.goal, now]
+  );
+  const eventNames = useMemo(
+    () => [
+      ...new Set(
+        eventsInRange(chart.events ?? [], start, end).map(
+          (event) => event.label
+        )
+      ),
+    ],
+    [chart.events, start, end]
+  );
+
+  const goalNote = () => {
+    if (!progress || chart.goal === undefined) return null;
+    const distance = `${value(Math.abs(progress.gap))} ${chart.unit}`;
+    const reached = Math.abs(progress.gap) < 10 ** -chart.decimals / 2;
+    const where = reached
+      ? t('personalReports.goal.reached', 'at the goal')
+      : progress.gap > 0
+        ? t('personalReports.goal.above', {
+            defaultValue: '{{distance}} above it',
+            distance,
+          })
+        : t('personalReports.goal.below', {
+            defaultValue: '{{distance}} below it',
+            distance,
+          });
+    const rate =
+      progress.weeklyRate === null
+        ? null
+        : `${progress.weeklyRate > 0 ? '+' : '−'}${value(
+            Math.abs(progress.weeklyRate)
+          )} ${chart.unit}`;
+    const pace =
+      reached || rate === null
+        ? null
+        : progress.status === 'toward-goal' && progress.arrival !== null
+          ? t('personalReports.goal.onPace', {
+              defaultValue:
+                'on pace for {{date}} at the last two weeks’ rate ({{rate}} a week)',
+              date: formatDay(progress.arrival),
+              rate,
+            })
+          : progress.status === 'away-from-goal'
+            ? t('personalReports.goal.away', {
+                defaultValue:
+                  'moving away from it over the last two weeks ({{rate}} a week)',
+                rate,
+              })
+            : progress.status === 'steady'
+              ? t(
+                  'personalReports.goal.steady',
+                  'holding steady over the last two weeks'
+                )
+              : progress.status === 'too-far'
+                ? t('personalReports.goal.tooFar', {
+                    defaultValue:
+                      'more than two years away at the last two weeks’ rate ({{rate}} a week)',
+                    rate,
+                  })
+                : null;
+    return (
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-slate-300">
+        <span
+          aria-hidden="true"
+          className="inline-block h-0 w-4 shrink-0 border-t-2 border-dashed"
+          style={{ borderColor: ZONE_COLORS.good }}
+        />
+        <span className="font-semibold text-slate-50">
+          {t('personalReports.goal.title', {
+            defaultValue: 'Goal {{value}} {{unit}}',
+            value: value(chart.goal),
+            unit: chart.unit,
+          })}
+        </span>
+        <span>
+          {t('personalReports.goal.trend', {
+            defaultValue: '· 7-day trend {{trend}}, {{where}}',
+            trend: value(progress.trend),
+            where,
+          })}
+          {pace && ` · ${pace}`}
+        </span>
+      </p>
+    );
+  };
 
   const tiles = () => {
     if (single) {
@@ -284,6 +401,7 @@ export const PersonalChartCard = ({
             <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
               {tiles()}
             </div>
+            {goalNote()}
             <ChartErrorBoundary>
               <TrendChart
                 series={chart.series}
@@ -291,10 +409,11 @@ export const PersonalChartCard = ({
                 end={end}
                 decimals={chart.decimals}
                 unit={chart.unit}
-                refLines={chart.refLines}
+                refLines={refLines}
                 zones={chart.zones}
                 fitAll={fitAll}
                 sourceOrder={sourceOrder}
+                events={chart.events}
                 ariaLabel={t('personalReports.chartLabel', {
                   defaultValue: '{{chart}} from {{start}} to {{end}}',
                   chart: title,
@@ -350,6 +469,26 @@ export const PersonalChartCard = ({
                 </span>
               ))}
             </div>
+            {eventNames.length > 0 && (
+              <p className="flex items-start gap-1.5 text-xs text-slate-400">
+                <svg
+                  width="9"
+                  height="8"
+                  viewBox="0 0 9 8"
+                  aria-hidden="true"
+                  className="mt-1 shrink-0 text-slate-200"
+                >
+                  <path d="M0,0h9l-4.5,8z" fill="currentColor" />
+                </svg>
+                <span>
+                  {t('personalReports.events.key', {
+                    defaultValue:
+                      'Marks along the top: {{names}} injections. A triangle and dotted line mark the first one and each change of dose.',
+                    names: eventNames.join(', '),
+                  })}
+                </span>
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-400">
               <span>
                 {hasTrend

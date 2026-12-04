@@ -14,6 +14,7 @@ import {
   type SeriesSource,
   personalCategoryNames,
 } from './personalChartConfig';
+import type { ChartEvent } from './personalEvents';
 import {
   type RawMeasurementRow,
   type SeriesPoint,
@@ -225,4 +226,45 @@ export const buildPersonalCharts = (
   });
 
   return [...curated, ...planned];
+};
+
+export interface ChartExtras {
+  /** The viewer's logged injections, oldest first. */
+  events: readonly ChartEvent[];
+  /** The viewer's goal weight in the unit the weight chart shows. */
+  goalWeight: number | null;
+}
+
+const DEFINITIONS = new Map(
+  PERSONAL_CHARTS.map((definition) => [definition.id, definition])
+);
+
+/**
+ * Adds what arrives apart from the measurements (injections and the goal
+ * weight) to the charts that ask for it. The charts themselves are not
+ * rebuilt, so these can land late, or not at all, without costing anything.
+ */
+export const decorateCharts = (
+  charts: BuiltChart[],
+  extras: ChartExtras
+): BuiltChart[] => {
+  const goal =
+    extras.goalWeight !== null &&
+    Number.isFinite(extras.goalWeight) &&
+    extras.goalWeight > 0
+      ? extras.goalWeight
+      : null;
+  if (extras.events.length === 0 && goal === null) return charts;
+  return charts.map((chart) => {
+    const definition = DEFINITIONS.get(chart.id);
+    const events =
+      definition?.injections && extras.events.length > 0
+        ? extras.events
+        : undefined;
+    const chartGoal =
+      definition?.goal === 'weight' && goal !== null ? goal : undefined;
+    return events || chartGoal !== undefined
+      ? { ...chart, events, goal: chartGoal }
+      : chart;
+  });
 };

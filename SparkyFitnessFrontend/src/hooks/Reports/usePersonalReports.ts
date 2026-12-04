@@ -1,6 +1,10 @@
 import { useMemo } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { checkInKeys } from '@/api/keys/checkin';
+import {
+  listInjections,
+  listMedications,
+} from '@/api/Medications/medicationService';
 import {
   type CustomRangeRow,
   fetchCustomMeasurementsRange,
@@ -9,6 +13,11 @@ import {
   useCustomCategories,
   useRecentStandardMeasurements,
 } from '@/hooks/CheckIn/useCheckIn';
+import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import {
+  type InjectedMedication,
+  injectionEvents,
+} from '@/pages/Reports/Personal/personalEvents';
 
 /** Far enough back to mean "everything on record". */
 const HISTORY_START = '1900-01-01';
@@ -83,5 +92,56 @@ export const usePersonalReportsData = (
     isLoading:
       categoriesQuery.isLoading || checkInQuery.isLoading || ranges.isLoading,
     isError: categoriesQuery.isError || checkInQuery.isError || ranges.isError,
+  };
+};
+
+/**
+ * What the personal reports tab draws on top of its measurements: every
+ * logged injection of a GLP-1 medication, and the goal weight in kilograms.
+ * Both are optional. They load beside the charts and never hold them up or
+ * flag them as failed; a chart without them simply draws without them.
+ */
+export const usePersonalReportsExtras = (
+  userId: string | null | undefined,
+  /** False while viewing someone else's data: the goal is the viewer's own. */
+  ownData: boolean
+) => {
+  const medicationsQuery = useQuery({
+    queryKey: ['personalReports', 'medications', userId] as const,
+    queryFn: () => listMedications(),
+    enabled: !!userId,
+  });
+
+  const injected = useMemo(
+    () =>
+      (medicationsQuery.data ?? []).filter((medication) => medication.is_glp1),
+    [medicationsQuery.data]
+  );
+
+  const injections = useQueries({
+    queries: injected.map((medication) => ({
+      queryKey: ['personalReports', 'injections', medication.id] as const,
+      queryFn: () => listInjections(medication.id),
+    })),
+    combine: (results) => results.map((result) => result.data),
+  });
+
+  const events = useMemo(() => {
+    const medications: InjectedMedication[] = injected.map(
+      (medication, index) => ({
+        name: medication.display_name || medication.name,
+        injections: injections[index] ?? [],
+      })
+    );
+    return injectionEvents(medications);
+  }, [injected, injections]);
+
+  const profileQuery = useProfileQuery(ownData && userId ? userId : undefined);
+  const goalKg = Number(profileQuery.data?.target_weight);
+
+  return {
+    events,
+    goalWeightKg:
+      ownData && Number.isFinite(goalKg) && goalKg > 0 ? goalKg : null,
   };
 };

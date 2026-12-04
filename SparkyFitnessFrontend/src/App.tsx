@@ -214,7 +214,6 @@ const Root = () => {
                 <LanguageHandler />
                 <AppSetup
                   setLatestRelease={setLatestRelease}
-                  setShowNewReleaseDialog={setShowNewReleaseDialog}
                   setAnnouncement={setAnnouncement}
                   setShowAnnouncementDialog={setShowAnnouncementDialog}
                 />

@@ -77,6 +77,10 @@ export interface ChartDefinition {
    * they describe the reading, not a personal target.
    */
   zones?: ChartZones;
+  /** Mark the viewer's logged injections along the top of the chart. */
+  injections?: boolean;
+  /** Draw the viewer's goal weight as a line, with the pace toward it. */
+  goal?: 'weight';
 }
 
 export const GLUCOSE_MMOL_TO_MGDL = 18.016;
@@ -105,6 +109,8 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
       'Every weigh-in from every source, with a rolling average through them.',
     unit: { kind: 'weight' },
     decimals: 1,
+    injections: true,
+    goal: 'weight',
     series: [
       {
         id: 'weight',
@@ -128,6 +134,7 @@ export const PERSONAL_CHARTS: ChartDefinition[] = [
       'Finger-stick readings, daily CGM averages and lab results on one scale.',
     unit: { kind: 'glucose' },
     decimals: 0,
+    injections: true,
     series: [
       {
         id: 'meter',

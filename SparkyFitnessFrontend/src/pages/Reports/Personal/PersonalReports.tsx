@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { usePersonalReportsData } from '@/hooks/Reports/usePersonalReports';
+import {
+  usePersonalReportsData,
+  usePersonalReportsExtras,
+} from '@/hooks/Reports/usePersonalReports';
 import { PersonalReportsView } from './PersonalReportsView';
-import { buildPersonalCharts } from './buildPersonalCharts';
+import { buildPersonalCharts, decorateCharts } from './buildPersonalCharts';
 
 /** The Reports > personal tab: loads full history and charts it. */
 export const PersonalReports = () => {
-  const { activeUserId } = useActiveUser();
+  const { activeUserId, isActingOnBehalf } = useActiveUser();
   const { formatDateInUserTimezone, convertWeight, weightUnit } =
     usePreferences();
   const [now] = useState(() => Date.now());
@@ -18,9 +21,14 @@ export const PersonalReports = () => {
     today
   );
 
+  const { events, goalWeightKg } = usePersonalReportsExtras(
+    activeUserId,
+    !isActingOnBehalf
+  );
+
   // Built once, when the last request lands: with one request per measurement,
   // rebuilding every chart as each arrives would stall the page.
-  const charts = useMemo(
+  const built = useMemo(
     () =>
       isLoading
         ? []
@@ -29,6 +37,18 @@ export const PersonalReports = () => {
             fromKg: (value) => convertWeight(value, 'kg', weightUnit),
           }),
     [isLoading, checkIns, categories, convertWeight, weightUnit]
+  );
+
+  const charts = useMemo(
+    () =>
+      decorateCharts(built, {
+        events,
+        goalWeight:
+          goalWeightKg === null
+            ? null
+            : convertWeight(goalWeightKg, 'kg', weightUnit),
+      }),
+    [built, events, goalWeightKg, convertWeight, weightUnit]
   );
 
   return (
