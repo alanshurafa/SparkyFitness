@@ -57,7 +57,7 @@ export type GarminLiveSyncOutcome =
   | 'not_connected'
   | 'check_only';
 
-export interface GarminLiveSyncResult {
+export interface GarminWindowResult {
   outcome: GarminLiveSyncOutcome;
   start_date: string;
   end_date: string;
@@ -68,6 +68,10 @@ export interface GarminLiveSyncResult {
   after: GarminFreshness | null;
   changed_days: string[];
 }
+
+/** 'out_of_window': every requested day is too old, so nothing was read. */
+export type GarminLiveSyncResult =
+  { outcome: 'out_of_window' } | GarminWindowResult;
 
 const lastOnDemandSync = new Map<string, number>();
 
@@ -158,22 +162,24 @@ export async function readGarminFreshness(
   }
 }
 
-/** Resolves and clamps the requested window to [today - MAX_LOOKBACK_DAYS, today]. */
-export async function resolveGarminWindow(
-  userId: string,
+/**
+ * The days a call may sync: the request cut to
+ * [today - MAX_LOOKBACK_DAYS, today], or null when all of it is older.
+ */
+export function resolveGarminWindow(
+  today: string,
   startDate?: string | null,
   endDate?: string | null
-): Promise<{ startDate: string; endDate: string; today: string }> {
-  const tz = await loadUserTimezone(userId);
-  const today = todayInZone(tz);
+): { startDate: string; endDate: string } | null {
   const earliest = addDays(today, -MAX_LOOKBACK_DAYS);
   let start = startDate || endDate || today;
   let end = endDate || today;
   if (start > end) [start, end] = [end, start];
+  if (end < earliest) return null;
   if (start < earliest) start = earliest;
   if (end > today) end = today;
   if (start > end) start = end;
-  return { startDate: start, endDate: end, today };
+  return { startDate: start, endDate: end };
 }
 
 function summarizePhaseErrors(result: GarminSyncResult): string[] {
@@ -212,11 +218,10 @@ export async function syncGarminNow(
     checkOnly?: boolean;
   } = {}
 ): Promise<GarminLiveSyncResult> {
-  const { startDate, endDate } = await resolveGarminWindow(
-    userId,
-    opts.startDate,
-    opts.endDate
-  );
+  const today = todayInZone(await loadUserTimezone(userId));
+  const window = resolveGarminWindow(today, opts.startDate, opts.endDate);
+  if (!window) return { outcome: 'out_of_window' };
+  const { startDate, endDate } = window;
   const before = await readGarminFreshness(userId, startDate, endDate);
   const base = {
     start_date: startDate,

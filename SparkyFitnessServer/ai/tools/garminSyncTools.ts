@@ -84,6 +84,7 @@ function freshnessBlock(
 }
 
 const OUTCOME_TEXT: Record<GarminLiveSyncResult['outcome'], string> = {
+  out_of_window: `That date is outside the window: only today and the ${MAX_LOOKBACK_DAYS} days before it can be pulled from here, so no pull was started.`,
   synced: 'Pulled fresh data from Garmin Connect.',
   synced_with_errors:
     'Pulled from Garmin Connect, but some parts failed (see errors). Figures below are what Sparky holds now.',
@@ -101,6 +102,7 @@ export function formatGarminSyncResult(
   r: GarminLiveSyncResult,
   tz: string
 ): string {
+  if (r.outcome === 'out_of_window') return OUTCOME_TEXT[r.outcome];
   const parts = [
     `# Garmin sync (${r.start_date}${r.end_date !== r.start_date ? ` to ${r.end_date}` : ''})`,
     OUTCOME_TEXT[r.outcome] + (r.seconds !== null ? ` (${r.seconds} s)` : ''),
