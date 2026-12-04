@@ -363,6 +363,50 @@ describe('truncateJsonRecords exercise diary', () => {
 // #2949: most tools have no limit/offset, so a truncation note must not tell
 // the model to send them. Only a paginated result names offset, with the exact
 // value to resume from.
+describe('truncateJsonRecords paged exercise diary', () => {
+  const diaryPage = (entries: number, setsPerEntry: number, total: number) => ({
+    start_date: '2030-01-10',
+    end_date: '2030-01-10',
+    entries: Array.from({ length: entries }, (_, i) => ({
+      id: `ee-${i}`,
+      notes: 'x'.repeat(300),
+    })),
+    sets: Array.from({ length: entries * setsPerEntry }, (_, i) => ({
+      exercise_entry_id: `ee-${Math.floor(i / setsPerEntry)}`,
+      notes: 'y'.repeat(100),
+    })),
+    has_more: total > 10 + entries,
+    next_offset: total > 10 + entries ? 10 + entries : null,
+    total_count: total,
+  });
+
+  it('says to resume at the offset after the entries it kept', () => {
+    const out = formatJsonResult(diaryPage(20, 2, 40));
+    const body = JSON.parse(jsonPortion(out));
+
+    expect(body.next_offset).toBe(10 + body.entries.length);
+    expect(body.has_more).toBe(true);
+    expect(out).toContain(`offset=${10 + body.entries.length}`);
+  });
+
+  it('does not skip entries when one entry has to drop sets', () => {
+    const out = formatJsonResult(diaryPage(5, 100, 40));
+    const body = JSON.parse(jsonPortion(out));
+
+    expect(body.entries).toHaveLength(1);
+    expect(body.next_offset).toBe(11);
+    expect(out).toContain('offset=11');
+  });
+
+  it('offers no offset past the last entry', () => {
+    const out = formatJsonResult(diaryPage(1, 100, 11));
+    const body = JSON.parse(jsonPortion(out));
+
+    expect(body.next_offset).toBeNull();
+    expect(out).not.toContain('offset=');
+  });
+});
+
 describe('truncation hints', () => {
   const rows = (n: number, from = 0) =>
     Array.from({ length: n }, (_, i) => makeRow(from + i));

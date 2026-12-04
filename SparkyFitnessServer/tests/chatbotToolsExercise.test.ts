@@ -4416,7 +4416,7 @@ describe('sparky_get_exercise_diary', () => {
   it('lets a single date override the range and wraps entries plus sets', async () => {
     vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue({
       entries: [{ id: 'ee-1' }],
-      sets: [{ id: 's-1' }],
+      sets: [{ id: 's-1', exercise_entry_id: 'ee-1' }],
     });
 
     const result = await tools.sparky_get_exercise_diary.execute!(
@@ -4429,7 +4429,10 @@ describe('sparky_get_exercise_diary', () => {
         start_date: '2026-06-10',
         end_date: '2026-06-10',
         entries: [{ id: 'ee-1' }],
-        sets: [{ id: 's-1' }],
+        sets: [{ id: 's-1', exercise_entry_id: 'ee-1' }],
+        has_more: false,
+        next_offset: null,
+        total_count: 1,
       })
     );
     expect(exerciseEntryDb.getExerciseDiaryRange).toHaveBeenCalledWith(
@@ -4437,6 +4440,71 @@ describe('sparky_get_exercise_diary', () => {
       '2026-06-10',
       '2026-06-10'
     );
+  });
+
+  // One day too big for a single result: no date range can be narrowed.
+  const busyDay = (count: number) => ({
+    entries: Array.from({ length: count }, (_, i) => ({
+      id: `ee-${i}`,
+      exercise_name: `Exercise ${i}`,
+      notes: 'x'.repeat(500),
+    })),
+    sets: Array.from({ length: count }, (_, i) => ({
+      id: `s-${i}`,
+      exercise_entry_id: `ee-${i}`,
+      reps: 10,
+    })),
+  });
+  const page = async (args: Record<string, unknown>) => {
+    const text = String(
+      await tools.sparky_get_exercise_diary.execute!(args, opts)
+    );
+    return {
+      text,
+      body: JSON.parse(text.split('\n\n---\n')[0]) as {
+        entries: { id: string }[];
+        sets: { exercise_entry_id: string }[];
+        has_more: boolean;
+        next_offset: number | null;
+        total_count: number;
+      },
+    };
+  };
+
+  it("returns the requested page with only that page's sets", async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue(
+      busyDay(5)
+    );
+
+    const { body } = await page({ date: '2026-06-10', limit: 2, offset: 2 });
+
+    expect(body.entries.map((e) => e.id)).toEqual(['ee-2', 'ee-3']);
+    expect(body.sets.map((s) => s.exercise_entry_id)).toEqual(['ee-2', 'ee-3']);
+    expect(body).toMatchObject({
+      has_more: true,
+      next_offset: 4,
+      total_count: 5,
+    });
+  });
+
+  it('reaches every entry of a day too big for one result', async () => {
+    vi.mocked(exerciseEntryDb.getExerciseDiaryRange).mockResolvedValue(
+      busyDay(30)
+    );
+    const seen: string[] = [];
+    let offset: number | null = 0;
+
+    while (offset !== null) {
+      const { text, body } = await page({ date: '2026-06-10', offset });
+      expect(text.length).toBeLessThanOrEqual(8000);
+      if (body.next_offset !== null) {
+        expect(body.next_offset).toBe(offset + body.entries.length);
+      }
+      seen.push(...body.entries.map((e) => e.id));
+      offset = body.next_offset;
+    }
+
+    expect(seen).toEqual(busyDay(30).entries.map((e) => e.id));
   });
 
   it('defaults to today (UTC) when no dates are given', async () => {

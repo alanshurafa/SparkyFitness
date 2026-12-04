@@ -159,11 +159,17 @@ function findDominantArray(data: unknown): DominantArray | null {
         ids.has((set as Record<string, unknown>).exercise_entry_id)
       );
     };
+    // A paged diary resumes by offset; a single busy day has no narrower
+    // date range to ask for.
+    const paged =
+      typeof record.total_count === 'number' && 'next_offset' in record;
     return {
       array: record.entries,
       rebuild: (slice) => ({ ...record, entries: slice, sets: setsFor(slice) }),
       label: 'exercise entries',
-      hint: 'Narrow the date range (start_date / end_date) to see the remaining entries.',
+      hint: paged
+        ? undefined
+        : 'Narrow the date range (start_date / end_date) to see the remaining entries.',
       children: (entry) => ({
         array: setsFor([entry]),
         rebuild: (slice) => ({ ...record, entries: [entry], sets: slice }),
@@ -246,16 +252,18 @@ export function truncateJsonRecords(
   // resume. Anything else gets the tool's own hint or the neutral one.
   const resumeAt = (kept: number) =>
     canResume ? offsetHint(originalOffset + kept) : undefined;
-  const rebuild = (slice: unknown[]) => {
-    const rebuilt = target.rebuild(slice);
-    if (!canResume) return rebuilt;
-    const nextOffset = originalOffset + slice.length;
+  // The paging fields of a payload that kept the first `kept` records.
+  const withResume = (payload: unknown, kept: number) => {
+    if (!canResume) return payload;
+    const nextOffset = originalOffset + kept;
     return {
-      ...(rebuilt as Record<string, unknown>),
+      ...(payload as Record<string, unknown>),
       has_more: totalCount > nextOffset,
       next_offset: totalCount > nextOffset ? nextOffset : null,
     };
   };
+  const rebuild = (slice: unknown[]) =>
+    withResume(target.rebuild(slice), slice.length);
   // Last resort: the halving loop is down to the first record and it still
   // does not fit with a note. Work on a payload holding only that record of
   // the stream (not `full`, whose arrays can be in another order, e.g. diary
@@ -300,8 +308,14 @@ export function truncateJsonRecords(
   if (text.length > limit - NOTE_RESERVE && target.children) {
     // One record with many child rows: keep it and drop its trailing children.
     const children = target.children(array[0]);
+    // A paged result has a record to resume at only if one follows this one.
+    const childHint = !canResume
+      ? hint
+      : totalCount > originalOffset + 1
+        ? offsetHint(originalOffset + 1)
+        : 'This is the last entry.';
     const childNote = (kept: number) =>
-      `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label} and ${kept} of ${children.array.length} of its sets (exceeded ${limit} characters). ${hint}`;
+      `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label} and ${kept} of ${children.array.length} of its sets (exceeded ${limit} characters). ${childHint}`;
     let keepChildren = children.array.length;
     let childText = text;
     while (
@@ -310,7 +324,7 @@ export function truncateJsonRecords(
     ) {
       keepChildren = keepChildren > 1 ? Math.ceil(keepChildren / 2) : 0;
       childText = serialize(
-        children.rebuild(children.array.slice(0, keepChildren))
+        withResume(children.rebuild(children.array.slice(0, keepChildren)), 1)
       );
     }
     if (childText.length + childNote(keepChildren).length <= limit) {
@@ -327,12 +341,17 @@ export function truncateJsonRecords(
             : value,
         ])
       );
-      const shortText = serialize({
-        ...(data as Record<string, unknown>),
-        entries: [shortened],
-        sets: [],
-      });
-      const shortNote = `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label}, with its long text shortened and none of its ${children.array.length} sets (exceeded ${limit} characters). ${hint}`;
+      const shortText = serialize(
+        withResume(
+          {
+            ...(data as Record<string, unknown>),
+            entries: [shortened],
+            sets: [],
+          },
+          1
+        )
+      );
+      const shortNote = `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label}, with its long text shortened and none of its ${children.array.length} sets (exceeded ${limit} characters). ${childHint}`;
       if (shortText.length + shortNote.length <= limit) {
         return shortText + shortNote;
       }

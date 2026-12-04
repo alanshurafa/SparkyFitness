@@ -2683,7 +2683,7 @@ async function getExerciseDiaryRange(
        FROM exercise_entries ee
        LEFT JOIN exercises e ON e.id = ee.exercise_id
        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3
-       ORDER BY ee.entry_date ASC, ee.created_at ASC`,
+       ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC`,
       [userId, startDate, endDate]
     );
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

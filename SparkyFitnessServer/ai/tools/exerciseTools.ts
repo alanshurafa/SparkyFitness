@@ -45,6 +45,8 @@ import {
 import { getResolvedExerciseCaloriesRange } from '../../services/exerciseCalorieRangeService.js';
 import {
   normalizePagination,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   buildPaginatedResult,
   type PaginatedResult,
 } from './pagination.js';
@@ -1383,6 +1385,24 @@ const exercisePaginationSchema = z.object({
   offset: z.number().int().min(0).optional(),
 });
 
+const exerciseDiarySchema = exerciseDateRangeSchema.extend({
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe(
+      `Entries per page (default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}).`
+    ),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('Entries to skip: next_offset from the previous page.'),
+});
+
 const listExercisesSchema = exercisePaginationSchema.extend({
   search: z.string().optional(),
 });
@@ -2711,10 +2731,10 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
 
     sparky_get_exercise_diary: tool({
       description:
-        'Returns entry-level exercise diary data for a specific date or date range.',
-      inputSchema: exerciseDateRangeSchema,
+        'Returns entry-level exercise diary data for a specific date or date range. Paginated by entry: when has_more is true, call again with offset = next_offset.',
+      inputSchema: exerciseDiarySchema,
       execute: async (rawArgs) => {
-        const parsed = exerciseDateRangeSchema.safeParse(
+        const parsed = exerciseDiarySchema.safeParse(
           normalizeDayKeywords(rawArgs, tz)
         );
         if (!parsed.success) {
@@ -2727,13 +2747,27 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             startDate,
             endDate
           );
+          const { limit, offset } = normalizePagination(
+            parsed.data.limit,
+            parsed.data.offset
+          );
+          const { data: page, ...paging } = buildPaginatedResult(
+            (entries as Record<string, unknown>[]).slice(
+              offset,
+              offset + limit
+            ),
+            entries.length,
+            offset
+          );
+          const pageIds = new Set(page.map((entry) => entry.id));
           const data = {
             start_date: startDate,
             end_date: endDate,
-            entries: entries.map(projectExerciseEntry),
-            sets: sets.map((s: Record<string, unknown>) =>
-              compactRecord(s, EXERCISE_SET_DROP)
-            ),
+            entries: page.map(projectExerciseEntry),
+            sets: (sets as Record<string, unknown>[])
+              .filter((s) => pageIds.has(s.exercise_entry_id))
+              .map((s) => compactRecord(s, EXERCISE_SET_DROP)),
+            ...paging,
           };
           return formatJsonResult(data);
         } catch (error) {
