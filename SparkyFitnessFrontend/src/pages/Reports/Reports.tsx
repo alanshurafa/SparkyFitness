@@ -46,6 +46,7 @@ import {
   useReportsData,
 } from '@/hooks/Reports/useReports';
 import { useFastingDataRange } from '@/hooks/Fasting/useFasting';
+import { useFirstMeasurementDay } from '@/hooks/CheckIn/useCheckIn';
 import {
   exportBodyMeasurements,
   exportCustomMeasurement,
@@ -522,6 +523,13 @@ const Reports = () => {
     }
   };
 
+  // "All time" is offered on Measurements only: it starts at the first measurement,
+  // which says nothing about when the other reports' records begin.
+  const { data: firstMeasurementDay = null } = useFirstMeasurementDay(
+    activeUserId ?? undefined,
+    activeTab === 'measurements'
+  );
+
   return (
     <div className="space-y-10">
       {startDate && endDate ? (
@@ -533,6 +541,9 @@ const Reports = () => {
           activeTab={activeTab}
           onTabChange={handleTabChange}
           showDateRange={activeTab !== 'compare' && activeTab !== 'personal'}
+          allTimeStart={
+            activeTab === 'measurements' ? firstMeasurementDay : null
+          }
         />
       ) : (
         <div>
