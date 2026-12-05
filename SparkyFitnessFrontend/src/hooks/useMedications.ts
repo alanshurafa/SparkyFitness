@@ -22,7 +22,7 @@ import type {
 } from '@/types/medications';
 
 import i18n from 'i18next';
-const medKeys = {
+export const medKeys = {
   list: (opts?: ListMedicationsOptions) => ['medications', opts ?? {}] as const,
   pens: (medId: string) => ['medication-pens', medId] as const,
   injections: (medId: string) => ['medication-injections', medId] as const,

@@ -14,6 +14,7 @@ import {
   useRecentStandardMeasurements,
 } from '@/hooks/CheckIn/useCheckIn';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { medKeys } from '@/hooks/useMedications';
 import {
   type InjectedMedication,
   injectionEvents,
@@ -120,7 +121,9 @@ export const usePersonalReportsExtras = (
 
   const injections = useQueries({
     queries: injected.map((medication) => ({
-      queryKey: ['personalReports', 'injections', medication.id] as const,
+      // The app's own key for a medication's injections, so logging one
+      // anywhere refreshes the marks here.
+      queryKey: medKeys.injections(medication.id),
       queryFn: () => listInjections(medication.id),
     })),
     combine: (results) => results.map((result) => result.data),
@@ -141,6 +144,8 @@ export const usePersonalReportsExtras = (
 
   return {
     events,
+    /** The viewer's GLP-1 medications, the ones a shot can be logged for. */
+    injected,
     goalWeightKg:
       ownData && Number.isFinite(goalKg) && goalKg > 0 ? goalKg : null,
   };

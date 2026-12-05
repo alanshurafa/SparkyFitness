@@ -21,9 +21,23 @@ export const PersonalReports = () => {
     today
   );
 
-  const { events, goalWeightKg } = usePersonalReportsExtras(
+  const { events, goalWeightKg, injected } = usePersonalReportsExtras(
     activeUserId,
     !isActingOnBehalf
+  );
+
+  // Logging is for the viewer's own record only.
+  const log = useMemo(
+    () =>
+      isActingOnBehalf
+        ? null
+        : {
+            today,
+            weightUnit,
+            toKg: (value: number) => convertWeight(value, weightUnit, 'kg'),
+            medications: injected.filter((medication) => medication.is_active),
+          },
+    [isActingOnBehalf, today, weightUnit, convertWeight, injected]
   );
 
   // Built once, when the last request lands: with one request per measurement,
@@ -57,6 +71,7 @@ export const PersonalReports = () => {
       isLoading={isLoading}
       isError={isError}
       now={now}
+      log={log}
     />
   );
 };

@@ -5,6 +5,7 @@ import { COMPARE_SLOTS, CompareCard, type CompareOption } from './CompareCard';
 import type { CompareMode } from './CompareChart';
 import { type BuiltChart, PersonalChartCard } from './PersonalChartCard';
 import { CHART_GROUPS, chartAnchor, groupAnchor } from './personalChartConfig';
+import { ProgressCard, type QuickLog } from './ProgressCard';
 import { RangeControl } from './RangeControl';
 import { SparkTile } from './SparkTile';
 import { ZoneGauge } from './ZoneGauge';
@@ -12,8 +13,10 @@ import {
   RANGE_PRESETS,
   type RangeSelection,
   formatDay,
+  pointsInRange,
   resolveRange,
 } from './personalSeries';
+import { weightProgress } from './personalProgress';
 
 interface PersonalReportsViewProps {
   charts: BuiltChart[];
@@ -21,9 +24,13 @@ interface PersonalReportsViewProps {
   isError: boolean;
   /** Fixed for the life of the view so every chart agrees on "today". */
   now: number;
+  /** What the viewer may log from here; null on someone else's data. */
+  log: QuickLog | null;
 }
 
 interface StoredView {
+  /** Bumped when a saved choice should be reset once; see `loadView`. */
+  version: number;
   all: RangeSelection;
   charts: Record<string, RangeSelection>;
   /** Charts the viewer has unticked. New measurements start out shown. */
@@ -35,7 +42,9 @@ interface StoredView {
 }
 
 const STORAGE_KEY = 'personalReports.ranges';
-const DEFAULT_RANGE: RangeSelection = { kind: 'preset', preset: 'all' };
+const STORAGE_VERSION = 2;
+/** The page opens on the recent past; all history is one click away. */
+const DEFAULT_RANGE: RangeSelection = { kind: 'preset', preset: '1y' };
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const COMPARE_ANCHOR = 'personal-compare';
 const TOP_ANCHOR = 'personal-top';
@@ -59,6 +68,7 @@ const isSelection = (value: unknown): value is RangeSelection => {
 
 const loadView = (): StoredView => {
   const fallback: StoredView = {
+    version: STORAGE_VERSION,
     all: DEFAULT_RANGE,
     charts: {},
     hidden: [],
@@ -87,8 +97,19 @@ const loadView = (): StoredView => {
           .slice(0, COMPARE_SLOTS)
           .map((item) => (typeof item === 'string' ? item : null))
       : null;
+    // Before version 2 the page opened on all history, so a saved "All" was
+    // never a choice. Move it to the recent default once; choosing All again
+    // after that sticks.
+    const saved = isSelection(stored['all']) ? stored['all'] : DEFAULT_RANGE;
+    const all =
+      stored['version'] !== STORAGE_VERSION &&
+      saved.kind === 'preset' &&
+      saved.preset === 'all'
+        ? DEFAULT_RANGE
+        : saved;
     return {
-      all: isSelection(stored['all']) ? stored['all'] : DEFAULT_RANGE,
+      version: STORAGE_VERSION,
+      all,
       charts,
       hidden: strings(stored['hidden']),
       compare,
@@ -141,6 +162,7 @@ export const PersonalReportsView = ({
   isLoading,
   isError,
   now,
+  log,
 }: PersonalReportsViewProps) => {
   const { t } = useTranslation();
   const [view, setView] = useState<StoredView>(loadView);
@@ -231,10 +253,41 @@ export const PersonalReportsView = ({
       return { ...current, hidden: [...next] };
     });
 
-  const sections = CHART_GROUPS.map((group) => ({
-    ...group,
-    charts: visible.filter((chart) => chart.group === group.id),
-  })).filter((section) => section.charts.length > 0);
+  // The chart that carries the goal is the one progress is measured on.
+  const goalChart = withData.find((chart) => chart.goal !== undefined);
+  const progress = useMemo(
+    () =>
+      goalChart
+        ? weightProgress(
+            goalChart.series[0]?.points ?? [],
+            goalChart.goal,
+            goalChart.events ?? [],
+            now
+          )
+        : null,
+    [goalChart, now]
+  );
+
+  // A chart that follows the page's range and has nothing in it is listed by
+  // name instead of drawn, so a recent range is not a wall of empty charts.
+  const [allStart, allEnd] = resolveRange(view.all, null, now);
+  const followsAll = view.all.kind === 'custom' || view.all.preset !== 'all';
+  const isQuiet = (chart: BuiltChart) =>
+    followsAll &&
+    view.charts[chart.id] === undefined &&
+    chart.series.every(
+      (series) => pointsInRange(series.points, allStart, allEnd).length === 0
+    );
+
+  const sections = CHART_GROUPS.map((group) => {
+    const charts = visible.filter((chart) => chart.group === group.id);
+    return {
+      ...group,
+      count: charts.length,
+      charts: charts.filter((chart) => !isQuiet(chart)),
+      quiet: charts.filter(isQuiet),
+    };
+  }).filter((section) => section.count > 0);
 
   return (
     <div
@@ -303,6 +356,13 @@ export const PersonalReportsView = ({
               isLoading ? 'opacity-60' : ''
             }`}
           >
+            <ProgressCard
+              progress={progress}
+              unit={goalChart?.unit ?? ''}
+              decimals={goalChart?.decimals ?? 1}
+              log={log}
+            />
+
             <div className="sticky top-2 z-30 flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0b1220]/90 p-1.5 shadow-[0_12px_30px_-12px_rgba(0,0,0,0.9)] backdrop-blur">
               <CheckDropdown
                 button={t('personalReports.picker.button', {
@@ -472,7 +532,7 @@ export const PersonalReportsView = ({
                 id={groupAnchor(section.id)}
                 className="scroll-mt-20 space-y-5"
               >
-                <SectionLabel count={section.charts.length}>
+                <SectionLabel count={section.count}>
                   {groupLabel(section.id, section.label)}
                 </SectionLabel>
                 {section.charts.map((chart) => (
@@ -489,6 +549,42 @@ export const PersonalReportsView = ({
                     now={now}
                   />
                 ))}
+                {section.quiet.length > 0 && (
+                  <div className="rounded-2xl border border-white/10 bg-[#0c1524]/60 p-3.5 sm:p-4">
+                    <p className="text-xs text-slate-400">
+                      {t('personalReports.quiet.title', {
+                        defaultValue:
+                          'Nothing in this range · {{count}} measurements. Pick one to see all of its history.',
+                        defaultValue_one:
+                          'Nothing in this range · {{count}} measurement. Pick it to see all of its history.',
+                        count: section.quiet.length,
+                      })}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {section.quiet.map((chart) => (
+                        <button
+                          key={chart.id}
+                          type="button"
+                          className="h-7 rounded-full border border-white/10 px-2.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                          onClick={() =>
+                            setView((current) => ({
+                              ...current,
+                              charts: {
+                                ...current.charts,
+                                [chart.id]: { kind: 'preset', preset: 'all' },
+                              },
+                            }))
+                          }
+                        >
+                          {t(
+                            `personalReports.charts.${chart.id}.title`,
+                            chart.title
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
             ))}
           </div>
