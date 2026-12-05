@@ -19,13 +19,14 @@ const baseProps = {
 };
 
 describe('ReportsControls', () => {
-  it('hides the date range when showDateRange is false and lists the Compare tab last', () => {
+  it('hides the date range when showDateRange is false and lists the Compare tab before the personal tab', () => {
     const { rerender } = render(
       <ReportsControls {...baseProps} showDateRange />
     );
     expect(screen.getByTestId('date-range')).toBeInTheDocument();
     const tabs = screen.getAllByRole('button');
-    expect(tabs[tabs.length - 1]).toHaveTextContent('Compare');
+    expect(tabs[tabs.length - 2]).toHaveTextContent('Compare');
+    expect(tabs[tabs.length - 1]).toHaveTextContent("Alan's Reports");
 
     rerender(
       <ReportsControls

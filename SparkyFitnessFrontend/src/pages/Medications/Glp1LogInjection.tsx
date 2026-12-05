@@ -26,9 +26,14 @@ import type { Medication } from '@/types/medications';
 
 interface Glp1LogInjectionProps {
   med: Medication;
+  /** Called once a shot is saved, e.g. to close a dialog around the form. */
+  onLogged?: () => void;
 }
 
-export default function Glp1LogInjection({ med }: Glp1LogInjectionProps) {
+export default function Glp1LogInjection({
+  med,
+  onLogged,
+}: Glp1LogInjectionProps) {
   const { t } = useTranslation();
   const { timezone } = usePreferences();
   const medId = med.id;
@@ -70,6 +75,7 @@ export default function Glp1LogInjection({ med }: Glp1LogInjectionProps) {
           setSelectedSite(null);
           setInjectedAt('');
           setInjectionNotes('');
+          onLogged?.();
         },
       }
     );

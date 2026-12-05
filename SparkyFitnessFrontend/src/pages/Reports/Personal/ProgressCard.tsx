@@ -306,7 +306,7 @@ export const ProgressCard = ({
                 })}
               </DialogTitle>
             </DialogHeader>
-            <Glp1LogInjection med={shotFor} />
+            <Glp1LogInjection med={shotFor} onLogged={() => setShotFor(null)} />
           </DialogContent>
         </Dialog>
       )}
