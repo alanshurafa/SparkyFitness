@@ -1,22 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FastingReport } from '@/pages/Reports/FastingReport';
 import MedicationReports from '@/pages/Reports/MedicationReports';
 import SymptomsReport from '@/pages/Symptoms/SymptomsReport';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
+import { FeatureRoute } from '@/components/FeatureRoute';
+import { withoutHiddenCategories } from '@workspace/shared';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { useIsMobile } from '@/hooks/use-mobile';
 import ZoomableChart from '@/components/ZoomableChart';
 import ReportsControls from '@/pages/Reports/ReportsControls';
-import NutritionPeriodSummary from '@/pages/Reports/NutritionPeriodSummary';
-import { WeeklyAlcoholCard } from '@/pages/Reports/WeeklyAlcoholCard';
-import HydrationTrendChart from '@/pages/Reports/HydrationTrendChart';
-import NutritionChartsGrid from '@/pages/Reports/NutritionChartsGrid';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
   generateReportsMeasurementsDefaultLayouts,
   useMeasurementChartWidgets,
 } from '@/pages/Reports/MeasurementChartsGrid';
+import {
+  generateReportsNutrientsDefaultLayouts,
+  isNutrientWidgetKey,
+  nutrientKeyFromWidgetKey,
+  useNutritionChartWidgets,
+} from '@/pages/Reports/NutritionChartsGrid';
 import ReportsTables, {
   type TableFilterValue,
 } from '@/pages/Reports/ReportsTables';
@@ -30,6 +36,7 @@ import StressChart from '@/pages/Reports/StressChart';
 import { debug, info } from '@/utils/logging';
 
 import MoodChart from '@/pages/Reports/MoodChart';
+import OralCareReport from '@/pages/Reports/OralCareReport';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { useMoodEntries } from '@/hooks/CheckIn/useMood';
 import {
@@ -45,13 +52,36 @@ import {
   exportExerciseEntries,
   exportFoodDiary,
 } from '@/utils/reportUtil';
-import { CustomCategoryReport } from './CustomCategoryReport';
 import { ChartErrorBoundary } from '../Errors/ChartErrorFallback';
 import { CustomCategoriesResponse } from '@workspace/shared';
 import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
 import { PersonalReports } from '@/pages/Reports/Personal/PersonalReports';
+import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
+
+/**
+ * Reports > Fasting with its own data, so the other reports never wait for it
+ * and nothing is fetched while fasting is off (Settings > Features).
+ */
+const FastingReportTab = ({
+  startDate,
+  endDate,
+}: {
+  startDate: string;
+  endDate: string;
+}) => {
+  const { t } = useTranslation();
+  const { data: fastingData = [], isLoading } = useFastingDataRange(
+    startDate,
+    endDate
+  );
+
+  if (isLoading) {
+    return <div>{t('reports.loadingReports', 'Loading reports...')}</div>;
+  }
+  return <FastingReport fastingData={fastingData} />;
+};
 
 const Reports = () => {
   const { t } = useTranslation();
@@ -62,10 +92,15 @@ const Reports = () => {
     loggingLevel,
     energyUnit,
     convertEnergy,
+    convertWeight,
+    convertMeasurement,
     weightUnit: defaultWeightUnit,
     measurementUnit: defaultMeasurementUnit,
     showNetCarbs,
+    nutrientDisplayPreferences,
   } = usePreferences();
+  const isMobile = useIsMobile();
+  const platform = isMobile ? 'mobile' : 'desktop';
 
   // Suppress specific Recharts warning in hidden tabs
   useEffect(() => {
@@ -127,8 +162,6 @@ const Reports = () => {
     useRawStressData(activeUserId);
   const { data: exerciseDashboardData, isLoading: dashboardLoading } =
     useExerciseDashboardData(startDate, endDate, activeUserId);
-  const { data: fastingData = [], isLoading: fastingLoading } =
-    useFastingDataRange(startDate, endDate);
 
   const { data: reportsData, isLoading: reportsLoading } = useReportsData(
     startDate,
@@ -149,7 +182,6 @@ const Reports = () => {
     moodLoading ||
     stressLoading ||
     dashboardLoading ||
-    fastingLoading ||
     reportsLoading ||
     calorieBalanceLoading;
 
@@ -158,7 +190,7 @@ const Reports = () => {
     tabularData = [],
     exerciseEntries = [],
     measurementData = [],
-    customCategories = [],
+    customCategories: allCustomCategories = [],
     customMeasurementsData = [],
     sleepAnalyticsData = [],
     medications = [],
@@ -167,6 +199,21 @@ const Reports = () => {
     injections = [],
     titrationSteps = [],
   } = reportsData || {};
+  // The reproductive Health categories leave the charts and tables while
+  // cycle is turned off (Settings > Features); their data is kept.
+  const { hiddenCustomCategories } = useWebFeatures();
+  const customCategories = useMemo(
+    () => withoutHiddenCategories(allCustomCategories, hiddenCustomCategories),
+    [allCustomCategories, hiddenCustomCategories]
+  );
+  // A table that is no longer listed falls back to all tables.
+  const shownTable: TableFilterValue =
+    selectedTable.startsWith('category:') &&
+    !customCategories.some(
+      (category) => `category:${category.id}` === selectedTable
+    )
+      ? 'all'
+      : selectedTable;
 
   const { data: goalData } = useDailyGoalsRange(startDate, endDate, true, true);
 
@@ -179,7 +226,46 @@ const Reports = () => {
     targetWeightKg: profile?.target_weight
       ? Number(profile.target_weight)
       : null,
+    startDate,
+    endDate,
+    customCategories,
+    customMeasurementsData,
   });
+
+  const legacyReportChartPref = nutrientDisplayPreferences.find(
+    (p) => p.view_group === 'report_chart' && p.platform === platform
+  );
+
+  const nutritionReportWidgets = useNutritionChartWidgets({
+    startDate,
+    endDate,
+    userId: activeUserId,
+    nutritionData: reportsData?.nutritionData,
+    customNutrients,
+    goals: goalData,
+    calorieBalanceByDate,
+  });
+
+  const defaultHiddenNutrientKeys = useMemo(() => {
+    if (legacyReportChartPref?.visible_nutrients) {
+      const visibleSet = new Set(legacyReportChartPref.visible_nutrients);
+      return nutritionReportWidgets
+        .map((w) => w.key)
+        .filter((key) => {
+          if (!isNutrientWidgetKey(key)) return false;
+          const nutrientKey = nutrientKeyFromWidgetKey(key);
+          return !visibleSet.has(nutrientKey);
+        });
+    }
+    const defaultVisible = new Set(['calories', 'protein', 'carbs', 'fat']);
+    return nutritionReportWidgets
+      .map((w) => w.key)
+      .filter((key) => {
+        if (!isNutrientWidgetKey(key)) return false;
+        const nutrientKey = nutrientKeyFromWidgetKey(key);
+        return !defaultVisible.has(nutrientKey);
+      });
+  }, [legacyReportChartPref, nutritionReportWidgets]);
 
   const handleStartDateChange = (date: string) => {
     debug(loggingLevel, 'Reports: Start date change handler called:', {
@@ -211,34 +297,14 @@ const Reports = () => {
     switch (activeTab) {
       case 'charts':
         return (
-          <div className="space-y-12">
-            <ChartErrorBoundary>
-              <WeeklyAlcoholCard date={endDate} userId={activeUserId} />
-            </ChartErrorBoundary>
-            <ChartErrorBoundary>
-              <HydrationTrendChart
-                startDate={startDate}
-                endDate={endDate}
-                userId={activeUserId}
-              />
-            </ChartErrorBoundary>
-            <ChartErrorBoundary>
-              <NutritionPeriodSummary
-                nutritionData={nutritionData}
-                customNutrients={customNutrients}
-                goals={goalData}
-                calorieBalanceByDate={calorieBalanceByDate}
-              />
-            </ChartErrorBoundary>
-            <ChartErrorBoundary>
-              <NutritionChartsGrid
-                nutritionData={nutritionData}
-                customNutrients={customNutrients}
-                calorieBalanceByDate={calorieBalanceByDate}
-                goals={goalData}
-              />
-            </ChartErrorBoundary>
-          </div>
+          <ChartErrorBoundary>
+            <WidgetGrid
+              pageKey="reports-nutrients"
+              widgets={nutritionReportWidgets}
+              generateDefaultLayouts={generateReportsNutrientsDefaultLayouts}
+              defaultHidden={defaultHiddenNutrientKeys}
+            />
+          </ChartErrorBoundary>
         );
       case 'measurements':
         return (
@@ -264,12 +330,6 @@ const Reports = () => {
                 measurementsData={customMeasurementsData}
               />
             </ChartErrorBoundary>
-            <ChartErrorBoundary>
-              <CustomCategoryReport
-                customCategories={customCategories}
-                customMeasurementsData={customMeasurementsData}
-              />
-            </ChartErrorBoundary>
           </div>
         );
       case 'heart-rate':
@@ -287,10 +347,24 @@ const Reports = () => {
           </ChartErrorBoundary>
         );
       case 'fasting':
+        // Reached by address while Fasting is off, it says so instead of
+        // showing the report, as Medications does.
         return (
-          <ChartErrorBoundary>
-            <FastingReport fastingData={fastingData} />
-          </ChartErrorBoundary>
+          <FeatureRoute feature="fasting">
+            <ChartErrorBoundary>
+              <FastingReportTab startDate={startDate} endDate={endDate} />
+            </ChartErrorBoundary>
+          </FeatureRoute>
+        );
+      case 'oral-care':
+        // Reached by address while Oral care is off, it says so instead of
+        // showing the report, as Medications does.
+        return (
+          <FeatureRoute feature="oralCare">
+            <ChartErrorBoundary>
+              <OralCareReport startDate={startDate} endDate={endDate} />
+            </ChartErrorBoundary>
+          </FeatureRoute>
         );
       case 'exercise-charts':
         return (
@@ -351,7 +425,7 @@ const Reports = () => {
               customCategories={customCategories}
               customMeasurementsData={customMeasurementsData}
               prData={exerciseDashboardData?.prData}
-              selectedTable={selectedTable}
+              selectedTable={shownTable}
               onSelectedTableChange={setSelectedTable}
               onExportFoodDiary={() =>
                 exportFoodDiary({
@@ -375,6 +449,8 @@ const Reports = () => {
                   defaultWeightUnit,
                   defaultMeasurementUnit,
                   formatDateInUserTimezone,
+                  convertWeight,
+                  convertMeasurement,
                 })
               }
               onExportCustomMeasurements={(
@@ -398,6 +474,8 @@ const Reports = () => {
                   endDate,
                   formatDateInUserTimezone,
                   convertEnergy,
+                  defaultWeightUnit,
+                  convertWeight,
                 })
               }
               customNutrients={customNutrients}
@@ -405,28 +483,33 @@ const Reports = () => {
           </ChartErrorBoundary>
         );
       case 'medications-reports':
+        // Reached by address while Medications is off, it says so instead of
+        // showing the report (the pill is gone; the tab and saved report
+        // settings are kept).
         return (
-          <ChartErrorBoundary>
-            <MedicationReports
-              startDate={startDate}
-              endDate={endDate}
-              nutritionData={nutritionData}
-              tabularData={tabularData}
-              exerciseEntries={exerciseEntries}
-              measurementData={measurementData.map((m) => ({
-                entry_date: m.entry_date,
-                weight: m.weight ?? null,
-              }))}
-              customCategories={customCategories}
-              customMeasurementsData={customMeasurementsData}
-              sleepAnalyticsData={sleepAnalyticsData}
-              medications={medications}
-              medicationEntries={medicationEntries}
-              symptomEntries={symptomEntries}
-              injections={injections}
-              titrationSteps={titrationSteps}
-            />
-          </ChartErrorBoundary>
+          <FeatureRoute feature="medications">
+            <ChartErrorBoundary>
+              <MedicationReports
+                startDate={startDate}
+                endDate={endDate}
+                nutritionData={nutritionData}
+                tabularData={tabularData}
+                exerciseEntries={exerciseEntries}
+                measurementData={measurementData.map((m) => ({
+                  entry_date: m.entry_date,
+                  weight: m.weight ?? null,
+                }))}
+                customCategories={customCategories}
+                customMeasurementsData={customMeasurementsData}
+                sleepAnalyticsData={sleepAnalyticsData}
+                medications={medications}
+                medicationEntries={medicationEntries}
+                symptomEntries={symptomEntries}
+                injections={injections}
+                titrationSteps={titrationSteps}
+              />
+            </ChartErrorBoundary>
+          </FeatureRoute>
         );
       case 'symptoms-reports':
         return (
@@ -468,6 +551,13 @@ const Reports = () => {
         <div className="w-full animate-in fade-in duration-500">
           <ChartErrorBoundary>
             <PersonalReports />
+          </ChartErrorBoundary>
+        </div>
+      ) : activeTab === 'custom' ? (
+        // Saved reports load their own data over this page's range, so they never wait either.
+        <div className="w-full animate-in fade-in duration-500">
+          <ChartErrorBoundary>
+            <CustomReportsTab startDate={startDate} endDate={endDate} />
           </ChartErrorBoundary>
         </div>
       ) : loading ? (

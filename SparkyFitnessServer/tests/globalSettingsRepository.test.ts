@@ -99,6 +99,28 @@ describe('globalSettingsRepository', () => {
       }
     );
     it.each([
+      [true, undefined, undefined, true],
+      [false, undefined, undefined, false],
+      [null, undefined, undefined, true],
+      [true, undefined, 'true', false],
+      [false, 'true', undefined, true],
+      [true, 'true', 'true', true],
+    ])(
+      'resolves magic link login from saved=%s FORCE=%s DISABLE=%s to %s',
+      async (saved, force, disable, expected) => {
+        vi.stubEnv('SPARKY_FITNESS_FORCE_MAGIC_LINK_LOGIN', force);
+        vi.stubEnv('SPARKY_FITNESS_DISABLE_MAGIC_LINK_LOGIN', disable);
+        mockClient.query.mockResolvedValue({
+          rows: [{ id: 1, enable_magic_link_login: saved }],
+        });
+        const result = await globalSettingsRepository.getGlobalSettings();
+        expect(result.enable_magic_link_login).toBe(expected);
+        expect(result.is_magic_link_login_env_configured).toBe(
+          force === 'true' || disable === 'true'
+        );
+      }
+    );
+    it.each([
       [true, true],
       [false, false],
       [undefined, false],
@@ -217,6 +239,33 @@ describe('globalSettingsRepository', () => {
       expect(params[12]).toBe(false);
     });
 
+    it('saves the magic link login setting', async () => {
+      mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
+      await globalSettingsRepository.saveGlobalSettings({
+        enable_magic_link_login: false,
+      });
+      const [sql, params] = mockClient.query.mock.calls[0];
+      expect(sql).toContain(
+        'enable_magic_link_login = COALESCE($17, enable_magic_link_login, true)'
+      );
+      expect(params[16]).toBe(false);
+    });
+
+    it.each([
+      'SPARKY_FITNESS_FORCE_MAGIC_LINK_LOGIN',
+      'SPARKY_FITNESS_DISABLE_MAGIC_LINK_LOGIN',
+    ])(
+      'keeps the stored magic link setting while %s forces it',
+      async (envVar) => {
+        vi.stubEnv(envVar, 'true');
+        mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
+        await globalSettingsRepository.saveGlobalSettings({
+          enable_magic_link_login: false,
+        });
+        expect(mockClient.query.mock.calls[0][1][16]).toBeNull();
+      }
+    );
+
     it('saves the version check setting', async () => {
       mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
       await globalSettingsRepository.saveGlobalSettings({
@@ -230,6 +279,24 @@ describe('globalSettingsRepository', () => {
         'enable_version_check = COALESCE($15, enable_version_check, true)'
       );
       expect(params[14]).toBe(false);
+    });
+    it('saves the Challenges switch', async () => {
+      mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
+      await globalSettingsRepository.saveGlobalSettings({
+        enable_challenges: false,
+      });
+      const [sql, params] = mockClient.query.mock.calls[0];
+      expect(sql).toContain(
+        'enable_challenges = COALESCE($18, enable_challenges, true)'
+      );
+      expect(params[17]).toBe(false);
+    });
+    it('leaves the Challenges switch alone when a save does not send it', async () => {
+      mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
+      await globalSettingsRepository.saveGlobalSettings({
+        enable_version_check: true,
+      });
+      expect(mockClient.query.mock.calls[0][1][17]).toBeNull();
     });
     it('should update and return global settings', async () => {
       const inputSettings = {
@@ -259,6 +326,8 @@ describe('globalSettingsRepository', () => {
           false,
           null,
           false,
+          null,
+          null,
           null,
           null,
           null,
@@ -390,6 +459,22 @@ describe('globalSettingsRepository', () => {
           'SELECT enable_version_check FROM global_settings WHERE id = 1'
         );
         expect(mockClient.release).toHaveBeenCalled();
+      }
+    );
+  });
+  describe('isChallengesEnabled', () => {
+    it.each([true, false])(
+      'returns the stored enable_challenges (%s)',
+      async (stored) => {
+        mockClient.query.mockResolvedValue({
+          rows: [{ enable_challenges: stored }],
+        });
+        await expect(
+          globalSettingsRepository.isChallengesEnabled()
+        ).resolves.toBe(stored);
+        expect(mockClient.query).toHaveBeenCalledWith(
+          'SELECT enable_challenges FROM global_settings WHERE id = 1'
+        );
       }
     );
   });
