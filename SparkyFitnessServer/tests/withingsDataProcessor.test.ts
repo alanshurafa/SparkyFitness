@@ -21,6 +21,7 @@ vi.mock('../models/measurementRepository.js', () => ({
     createCustomCategory: vi.fn(),
     updateCustomCategory: vi.fn(),
     upsertCustomMeasurement: vi.fn(),
+    getCustomMeasurementsByDateRange: vi.fn(),
   },
 }));
 vi.mock('../models/exercise.js', () => ({
@@ -349,12 +350,20 @@ describe('processWithingsSleepData stage grouping (#3240)', () => {
   });
 });
 
+// Fork: Withings blood pressure keeps every reading in its own Withings
+// categories (the personal charts read them), not upstream's hourly
+// blood_pressure_* categories.
 describe('Withings blood pressure (#3844)', () => {
   const timestamp = 1750000000;
+  const SYS = 'Blood Pressure Systolic (Withings)';
+  const DIA = 'Blood Pressure Diastolic (Withings)';
 
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([]);
+    vi.mocked(
+      measurementRepository.getCustomMeasurementsByDateRange
+    ).mockResolvedValue([]);
     vi.mocked(measurementRepository.createCustomCategory).mockImplementation(
       async (data: { name: string }) =>
         ({ id: `cat-${data.name}` }) as Awaited<
@@ -384,22 +393,18 @@ describe('Withings blood pressure (#3844)', () => {
     ] as Parameters<typeof processWithingsMeasures>[2]);
 
     expect(storedValues()).toEqual({
-      'cat-blood_pressure_systolic': 138,
-      'cat-blood_pressure_diastolic': 82,
+      [`cat-${SYS}`]: 138,
+      [`cat-${DIA}`]: 82,
     });
     expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'blood_pressure_systolic',
-        display_name: 'Blood Pressure (Systolic)',
-        measurement_type: 'mmHg',
-      })
+      expect.objectContaining({ name: SYS, measurement_type: 'mmHg' })
     );
   });
 
-  it('writes into the categories the phone already created and names them', async () => {
+  it('writes into the Withings categories already there', async () => {
     vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
-      { id: 'phone-sys', name: 'blood_pressure_systolic', display_name: null },
-      { id: 'phone-dia', name: 'blood_pressure_diastolic', display_name: null },
+      { id: 'w-sys', name: SYS, display_name: null },
+      { id: 'w-dia', name: DIA, display_name: null },
     ]);
 
     await processWithingsMeasures(UID, CID, [
@@ -414,13 +419,7 @@ describe('Withings blood pressure (#3844)', () => {
     ] as Parameters<typeof processWithingsMeasures>[2]);
 
     expect(measurementRepository.createCustomCategory).not.toHaveBeenCalled();
-    expect(storedValues()).toEqual({ 'phone-sys': 138, 'phone-dia': 82 });
-    expect(measurementRepository.updateCustomCategory).toHaveBeenCalledWith(
-      'phone-sys',
-      UID,
-      CID,
-      { display_name: 'Blood Pressure (Systolic)' }
-    );
+    expect(storedValues()).toEqual({ 'w-sys': 138, 'w-dia': 82 });
   });
 
   it('labels a category that mixes units with no single unit', async () => {
@@ -447,8 +446,8 @@ describe('Withings blood pressure (#3844)', () => {
     ]);
 
     expect(storedValues()).toEqual({
-      'cat-blood_pressure_systolic': 138,
-      'cat-blood_pressure_diastolic': 82,
+      [`cat-${SYS}`]: 138,
+      [`cat-${DIA}`]: 82,
     });
   });
 });
