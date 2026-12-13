@@ -98,6 +98,17 @@ export const DateRangePickerWithPresets = ({
     new Date(`${startDate}T00:00:00`)
   );
 
+  // The calendar only reaches back ten years by default; keep an older first day
+  // reachable, and an older selected start too (an "All time" range carried to a
+  // tab that does not offer it).
+  const earliestYear = Math.min(
+    ...[allTimeStart, startDate]
+      .filter((day): day is string => !!day)
+      .map((day) => parseISO(day).getFullYear())
+  );
+  const reach = new Date().getFullYear() - earliestYear;
+  const yearsRange = reach > 10 ? reach : allTimeStart ? 10 : undefined;
+
   const handleSelect = (newRange: DateRange | undefined) => {
     setRange(newRange);
     setActivePreset(null);
@@ -197,6 +208,7 @@ export const DateRangePickerWithPresets = ({
               selected={range}
               captionLayout="dropdown"
               numberOfMonths={1}
+              yearsRange={yearsRange}
               onSelect={handleSelect}
               month={currentMonth}
               onMonthChange={setCurrentMonth}

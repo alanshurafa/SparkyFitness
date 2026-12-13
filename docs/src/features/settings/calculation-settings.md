@@ -1,6 +1,18 @@
 # Calculation Settings
 
-This page explains how BMR formulas, body fat algorithms, daily energy adjustments, and calorie deficit targets are calculated in **SparkyFitness**.
+![The Calculation Settings section](/screenshots/settings/calculation-settings.png)
+
+How the app turns your profile, your activity and your goal into a calorie target.
+
+## Set it up
+
+1. Open **Settings → Nutrition & Diet → Calculation Settings**.
+2. Choose the **BMR formula** and the activity level your day matches.
+3. Choose the body fat formula, or enter your own body fat.
+4. Pick the goal mode and, if you want one, the safety floor.
+5. Save the section.
+
+The Diary's calorie target then shows the new number, with the breakdown that produced it.
 
 ---
 
@@ -44,7 +56,7 @@ is always used.
 - **It also sets your safety floor.** The Standard Adaptive Safety Floor uses the
   higher of your RMR and the clinical minimum, and your measured BMR _is_ that RMR
   when one is available. So a measured value that differs from the formula moves
-  the floor under your calorie goal, not just the estimate above it.
+  the floor under your calorie goal, not only the estimate above it.
 
 To stop using measured values, turn the setting off in Calculation Settings. That
 covers every source at once. You can also disable BMR sync at the provider — on
@@ -136,6 +148,14 @@ this option apply from today in your timezone, alongside the other recorded
 calorie settings. Earlier days keep their own on/off choice: enabling it does not
 raise past macro targets, and disabling it does not remove past exercise credit.
 Turning it off restores the existing macro calculation from today onward.
+
+### Body-weight (`g/kg`) macro goals and weigh-ins
+
+In Daily Goals, Edit Goals for Today, Goal Presets (web), and Goals (mobile), you can set Protein, Carbs, and Fat independently in grams (`g`), percentage of calories (`%`), or grams per kilogram of body weight (`g/kg`). When using `g/kg`, you also set a reference weight (prefilled from your latest weigh-in or entered manually in your preferred weight unit), and the saved `g/kg` multiplier and reference weight are preserved alongside the calculated gram target.
+
+**Auto-update g/kg macro goals after weigh-ins** is available in web Calculation Settings and mobile Calorie Settings. It is off by default.
+
+When enabled, any macro configured in `g/kg` automatically recalculates for each diary day using the latest recorded or synced weigh-in on or before that day (manual Check-Ins, Apple Health, Health Connect, Garmin, Withings, Fitbit, Polar, Zepp, or Home Assistant). Gram and percentage targets stay unchanged. Changes apply from today in your timezone; earlier days keep their setting.
 
 ## 4. Goal Mode & Caloric Deficits
 
@@ -324,3 +344,7 @@ These two options take the published reference intakes for sodium, potassium, ca
 - Only the six nutrients above are covered. Other vitamins and minerals you track as custom nutrients are not set by these options.
 
 This is different from the **Added Sugars** auto-calculate control described in [Goals → Tracking Added Sugars](/features/goals) — that one computes a limit for a separate, user-created "Added Sugars" custom nutrient using WHO/AHA guidelines, not this Total Sugar percentage.
+
+If it does not work, the calorie target does not change, or the breakdown says the profile is incomplete: fill **date of birth**, **height**, **sex** and **weight** in **Settings → Profile & Account → Profile Information**.
+
+Next step: [Water Tracking](/features/settings/water-tracking) to carry on from here.

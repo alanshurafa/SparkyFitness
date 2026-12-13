@@ -90,17 +90,20 @@ const METRIC_WIDGET_KEYS = [
 export function generateReportsMeasurementsDefaultLayouts(
   widgetKeys: string[]
 ): DashboardLayouts {
+  const isCustomReportKey = (key: string) => key.startsWith('custom-report:');
   const isSpecialKey = (key: string) =>
     key === STEPS_WIDGET_KEY ||
     key === GLUCOSE_WIDGET_KEY ||
     key === EXPENDITURE_WIDGET_KEY ||
-    isCustomCategoryWidgetKey(key);
+    isCustomCategoryWidgetKey(key) ||
+    isCustomReportKey(key);
 
   const metricKeys = widgetKeys.filter((key) => !isSpecialKey(key));
   const hasExpenditure = widgetKeys.includes(EXPENDITURE_WIDGET_KEY);
   const hasGlucose = widgetKeys.includes(GLUCOSE_WIDGET_KEY);
   const hasSteps = widgetKeys.includes(STEPS_WIDGET_KEY);
   const customCategoryKeys = widgetKeys.filter(isCustomCategoryWidgetKey);
+  const customReportKeys = widgetKeys.filter(isCustomReportKey);
   const CARD_H = 10;
   const EXPENDITURE_H = 14;
   const GLUCOSE_H = 12;
@@ -158,7 +161,7 @@ export function generateReportsMeasurementsDefaultLayouts(
       });
       curY += STEPS_H;
     }
-    for (const key of customCategoryKeys) {
+    for (const key of [...customCategoryKeys, ...customReportKeys]) {
       items.push({
         i: key,
         x: 0,
@@ -565,11 +568,17 @@ export function useMeasurementChartWidgets({
         icon: Flame,
         showHeaderIcon: false,
         formatValue: (val: number) =>
-          `${val} ${getEnergyUnitString(energyUnit)}`,
+          `${Math.round(convertEnergy(val, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`,
         axisTickFormat: (value: number) => value.toFixed(0),
       },
     ],
-    [weightUnit, measurementUnit, energyUnit, getEnergyUnitString]
+    [
+      weightUnit,
+      measurementUnit,
+      energyUnit,
+      convertEnergy,
+      getEnergyUnitString,
+    ]
   );
 
   // Each chart's own rows: only days with that measurement, so its line joins

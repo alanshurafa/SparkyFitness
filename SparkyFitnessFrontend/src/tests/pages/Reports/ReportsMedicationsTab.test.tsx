@@ -150,6 +150,9 @@ jest.mock('@/pages/Reports/CustomCategoryReport', () => ({
 jest.mock('@/pages/Reports/Compare/CompareReport', () => ({
   CompareReport: () => null,
 }));
+jest.mock('@/hooks/Reports/useCustomReports', () => ({
+  useCustomReportList: () => ({ data: [], isLoading: false }),
+}));
 jest.mock('@/utils/reportUtil', () => ({}));
 
 function CurrentSearch() {

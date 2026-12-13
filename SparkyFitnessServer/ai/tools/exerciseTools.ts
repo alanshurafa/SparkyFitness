@@ -9,8 +9,10 @@ import {
   DEFAULT_AMRAP_BONUS_MULTIPLIER,
   DEFAULT_DELOAD_PERCENT,
   decideAdaptiveAdjustment,
+  gymMachineTitle,
   shouldSuggestVariation,
   todayInZone,
+  volumeMultiplier,
   type AdaptiveReason,
   type ExerciseAlternativeReason,
   type WorkoutFeedbackDifficulty,
@@ -28,6 +30,7 @@ import {
   WorkoutEntryNotInSessionError,
   WorkoutSessionNotFoundError,
   setWorkoutFeedbackForEntry,
+  getWorkoutCoachingSettings,
 } from '../../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../../services/adaptiveWorkoutService.js';
 import exerciseDb from '../../models/exercise.js';
@@ -46,6 +49,8 @@ import { getResolvedExerciseCaloriesRange } from '../../services/exerciseCalorie
 import {
   normalizePagination,
   buildPaginatedResult,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   type PaginatedResult,
 } from './pagination.js';
 import {
@@ -63,7 +68,7 @@ import {
   dropNotSetFields,
   type WorkoutExerciseInput,
 } from './schemas/exercise.js';
-import { optionalDateSchema } from './schemas/common.js';
+import { flagSchema, optionalDateSchema } from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import { ValidationError } from '../../utils/errors.js';
@@ -136,6 +141,11 @@ type WorkoutPresetExerciseRow = {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  machine?: {
+    name: string;
+    label: string | null;
+    notes: string | null;
+  } | null;
   sets?: WorkoutPresetSetRow[] | null;
 };
 
@@ -288,6 +298,7 @@ interface ExerciseSetInput {
   rpe?: number;
   rir?: number;
   notes?: string;
+  side?: 'left' | 'right' | null;
 }
 
 // The set rows the exercise-entry repository expects: 1-based set_number plus
@@ -643,7 +654,7 @@ async function removeCreatedExercises(
     } catch (error) {
       log(
         'warn',
-        `[exerciseTools] Could not remove exercise ${id} after a failed log_workout`,
+        `[exerciseTools] Could not remove exercise ${id} after a failed log`,
         error
       );
     }
@@ -990,49 +1001,30 @@ interface WorkoutPresetListItem {
   exercises: unknown[];
 }
 
-function projectExerciseEntry(row: Record<string, unknown>) {
-  return compactRecord(projectEntryDate(row), EXERCISE_ENTRY_DROP);
+// Synced rows carry long fractions (25.001942133903505 min). Four
+// significant digits keep 2.82 km and 0.004 km as they are; from 1000 up,
+// one decimal, so 12345.6 stays 12345.6.
+function roundFraction(value: unknown): unknown {
+  if (typeof value !== 'number' || Number.isInteger(value)) return value;
+  return Math.abs(value) >= 1000
+    ? Math.round(value * 10) / 10
+    : Number(value.toPrecision(4));
 }
 
-// Diary entries drop what repeats elsewhere in the record (the catalog copy of
-// the name and category when they match, the per-hour rate, the provider's own
-// record id) so a busy day's entries fit one page with their sets.
-const DIARY_ENTRY_DROP: readonly string[] = [
-  ...EXERCISE_ENTRY_DROP,
-  'source_id',
-  'calories_per_hour',
-  'record_timezone',
-];
-
-function projectDiaryEntry(row: Record<string, unknown>) {
-  const entry = compactRecord(
-    projectEntryDate(row),
-    DIARY_ENTRY_DROP
-  ) as Record<string, unknown>;
+function projectExerciseEntry(row: Record<string, unknown>) {
+  const entry = compactRecord(projectEntryDate(row), EXERCISE_ENTRY_DROP);
+  // The catalog fields only add something when they differ from the entry's
+  // own name and category.
   if (entry.exercise_name_from_catalog === entry.exercise_name) {
     delete entry.exercise_name_from_catalog;
   }
-  if (!isSet(entry.category) && isSet(entry.exercise_category_from_catalog)) {
-    entry.category = entry.exercise_category_from_catalog;
-  }
-  if (
-    String(entry.exercise_category_from_catalog ?? '').toLowerCase() ===
-    String(entry.category ?? '').toLowerCase()
-  ) {
+  if (entry.exercise_category_from_catalog === entry.category) {
     delete entry.exercise_category_from_catalog;
   }
+  for (const [key, value] of Object.entries(entry)) {
+    entry[key] = roundFraction(value);
+  }
   return entry;
-}
-
-function projectDiarySet(row: Record<string, unknown>) {
-  const set = compactRecord(row, [
-    ...EXERCISE_SET_DROP,
-    'id',
-    'exercise_entry_id',
-  ]) as Record<string, unknown>;
-  if (set.set_type === 'Working Set') delete set.set_type;
-  if (set.is_pr === false) delete set.is_pr;
-  return set;
 }
 
 // The column set MCP's exercise search exposed; richer server rows are
@@ -1098,7 +1090,8 @@ const ADAPTIVE_REASON_TEXT: Record<AdaptiveReason, string> = {
 
 function formatCoaching(
   result: WorkoutCoachingSignalsResponse,
-  targets: { id: string; name: string; mechanic: string | null }[]
+  targets: { id: string; name: string; mechanic: string | null }[],
+  variationsOn: boolean
 ): string {
   const heading = '### Adaptive coaching';
   if (!result.adaptive_suggestions) {
@@ -1110,7 +1103,7 @@ function formatCoaching(
     const adjustment = decideAdaptiveAdjustment(signal);
     const notes: string[] = [];
     if (adjustment.reason) notes.push(ADAPTIVE_REASON_TEXT[adjustment.reason]);
-    if (shouldSuggestVariation(signal, target.mechanic)) {
+    if (variationsOn && shouldSuggestVariation(signal, target.mechanic)) {
       notes.push(
         'done in most recent workouts; consider a variation (suggest_alternatives)'
       );
@@ -1313,6 +1306,9 @@ async function getExerciseProgress(
   const countedByDate = new Map<string, ExerciseSetInput[]>();
   const notesByDate = new Map<string, string[]>();
   const e1rmByDate = new Map<string, number>();
+  // How many times each set's weight x reps counts toward volume: the entry's
+  // load convention and the set's side (volumeMultiplier in @workspace/shared).
+  const volumeFactor = new WeakMap<ExerciseSetInput, number>();
   for (const entry of entries) {
     const sets: ExerciseSetInput[] = entry.sets ?? [];
     if (sets.length === 0) continue;
@@ -1366,6 +1362,7 @@ async function getExerciseProgress(
       if (e1rm > (e1rmByDate.get(key) ?? 0)) e1rmByDate.set(key, e1rm);
     }
     for (const s of sets) {
+      volumeFactor.set(s, volumeMultiplier(entry.load_convention, s.side));
       if (isSet(s.weight)) {
         day.max_weight = isSet(day.max_weight)
           ? Math.max(day.max_weight, weightOf(s))
@@ -1375,7 +1372,9 @@ async function getExerciseProgress(
         day.max_reps = isSet(day.max_reps)
           ? Math.max(day.max_reps, repsOf(s))
           : repsOf(s);
-        day.total_volume = (day.total_volume ?? 0) + repsOf(s) * weightOf(s);
+        day.total_volume =
+          (day.total_volume ?? 0) +
+          repsOf(s) * weightOf(s) * (volumeFactor.get(s) ?? 1);
       }
       if (counts && repsOf(s) > 0) countedByDate.get(key)!.push(s);
     }
@@ -1387,7 +1386,10 @@ async function getExerciseProgress(
     const working = counted.filter((s) => !isWarmupSetType(s.set_type));
     day.working_sets = working.length;
     day.working_volume = round1(
-      working.reduce((sum, s) => sum + weightOf(s) * repsOf(s), 0)
+      working.reduce(
+        (sum, s) => sum + weightOf(s) * repsOf(s) * (volumeFactor.get(s) ?? 1),
+        0
+      )
     );
     const top = pickTopSet(working.length > 0 ? working : counted);
     if (top) {
@@ -1419,31 +1421,33 @@ const exerciseDateRangeSchema = z.object({
   end_date: optionalDateSchema,
 });
 
-const exerciseDiarySchema = exerciseDateRangeSchema.extend({
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe('Entries per page (default 50).'),
-  offset: z
-    .number()
-    .int()
-    .min(0)
-    .optional()
-    .describe('Entries to skip, from next_offset of the previous page.'),
-  include_sets: z
-    .boolean()
-    .optional()
-    .describe(
-      "Nest each entry's sets (reps, weight, duration) inside it. Default true."
-    ),
-});
-
 const exercisePaginationSchema = z.object({
   limit: z.number().int().min(1).max(500).optional(),
   offset: z.number().int().min(0).optional(),
+});
+
+// Models often send whole numbers as strings ("20"), or null for "not set".
+// Other strings are left for z.number() to reject.
+const pageNumber = (schema: z.ZodNumber) =>
+  z.preprocess((value) => {
+    if (value === null) return undefined;
+    if (typeof value !== 'string') return value;
+    const text = value.trim();
+    if (text === '') return undefined;
+    return /^\d+$/.test(text) ? Number(text) : value;
+  }, schema.optional());
+
+const exerciseDiarySchema = exerciseDateRangeSchema.extend({
+  // Above MAX_PAGE_SIZE is clamped by normalizePagination, as elsewhere.
+  limit: pageNumber(z.number().int().min(1)).describe(
+    `Entries per page, a whole number. Default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}.`
+  ),
+  offset: pageNumber(z.number().int().min(0)).describe(
+    'Entries to skip, a whole number: next_offset from the previous page.'
+  ),
+  include_daily_energy: flagSchema.describe(
+    'Also list the daily "Active Calories" summary a watch or health app syncs. Default false.'
+  ),
 });
 
 const listExercisesSchema = exercisePaginationSchema.extend({
@@ -1485,7 +1489,7 @@ export function buildExerciseTools(userId: string, tz: string) {
 
 Actions:
 - search_exercises(searchTerm, muscleGroup?, equipment?, limit?, offset?)
-- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?)
+- create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?) — use category Mobility for stretches and mobility drills, then log them by exercise_id.
 - duplicate_exercise(exercise_id?|exercise_name?, name?) — copies any visible exercise (own, System or public) into a new private custom exercise, e.g. to make a variation; name defaults to "<original> (copy)"
 - log_exercise(entry_date, exercise_id?|exercise_name?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?:JSON string or array of [{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]) — distance/avg_heart_rate/steps are for cardio; rpe is effort 0-10, rir is reps in reserve (0 = failure). Returns the new entry_id
 - log_workout(exercises, entry_date?, entry_time?, name?, notes?, location?, create_if_missing?) — logs a whole session in one call; prefer it over several log_exercise calls. The session is logged whole or not at all: an exercise_name needs a matching name (case, punctuation and English plural -s ignored), otherwise nothing is logged and the reply names each problem item, with close matches when there are any (create_if_missing=true creates it as a custom exercise instead, except when logging for a family member). name defaults to "Workout", notes is the session note. Returns the session ID and each exercise's entry_id in input order.
@@ -1795,6 +1799,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 parsedSets = args.sets ?? undefined;
               }
               let exerciseId = args.exercise_id;
+              // Set when this call creates the exercise, so a refused insert
+              // doesn't leave it behind.
+              let createdId: string | undefined;
               if (!exerciseId && args.exercise_name) {
                 // Exact match first, then fuzzy, then auto-create — MCP's
                 // resolution order.
@@ -1811,6 +1818,19 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   rows[0];
                 if (found) {
                   exerciseId = found.id;
+                } else if (
+                  (Array.isArray(parsedSets) ? parsedSets : []).some(
+                    (set) => Number(set?.weight) < 0
+                  )
+                ) {
+                  // A new exercise is never a bodyweight one, so a negative
+                  // (assisted) weight on it can only fail. Say so before
+                  // creating it.
+                  return toolError(
+                    'VALIDATION',
+                    'Nothing was logged. Negative weight is only valid on a bodyweight exercise.',
+                    `No exercise matches ${JSON.stringify(args.exercise_name)}. For assisted (negative) weight, create it first with create_exercise(modality: bodyweight_reps), then retry.`
+                  );
                 } else {
                   const created = await exerciseService.createExercise(userId, {
                     name: args.exercise_name,
@@ -1821,28 +1841,46 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                     source: 'manual',
                   });
                   exerciseId = created.id;
+                  createdId = created.id;
                 }
               }
               // skipDuplicateCheck: logging the same exercise twice in a day
               // must create two entries (MCP always inserted), not merge into
               // the server's manual same-exercise/same-date upsert.
-              const entry = await exerciseService.createExerciseEntry(
-                userId,
-                actorUserIdFor(userId),
-                {
-                  exercise_id: exerciseId,
-                  entry_date: args.entry_date,
-                  entry_time: args.entry_time,
-                  duration_minutes: args.duration_minutes,
-                  calories_burned: args.calories_burned,
-                  notes: args.notes,
-                  distance: args.distance,
-                  avg_heart_rate: args.avg_heart_rate,
-                  steps: args.steps,
-                  sets: parsedSets ? toRepoSets(parsedSets) : undefined,
-                },
-                { skipDuplicateCheck: true }
-              );
+              let entry;
+              try {
+                entry = await exerciseService.createExerciseEntry(
+                  userId,
+                  actorUserIdFor(userId),
+                  {
+                    exercise_id: exerciseId,
+                    entry_date: args.entry_date,
+                    entry_time: args.entry_time,
+                    duration_minutes: args.duration_minutes,
+                    calories_burned: args.calories_burned,
+                    notes: args.notes,
+                    distance: args.distance,
+                    avg_heart_rate: args.avg_heart_rate,
+                    steps: args.steps,
+                    sets: parsedSets ? toRepoSets(parsedSets) : undefined,
+                  },
+                  { skipDuplicateCheck: true }
+                );
+              } catch (error) {
+                // A rule the insert checks, such as a negative weight on an
+                // exercise that is not bodyweight.
+                if (createdId) {
+                  await removeCreatedExercises(userId, [{ id: createdId }]);
+                }
+                if (error instanceof ValidationError) {
+                  return toolError(
+                    'VALIDATION',
+                    `Nothing was logged. ${error.message}`,
+                    'Fix that value and retry.'
+                  );
+                }
+                throw error;
+              }
               return formatConfirmation(
                 `Exercise logged for ${args.entry_date}.${entry?.id ? `\nentry_id: ${entry.id}` : ''}`
               );
@@ -2010,6 +2048,12 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   if (progression) text += `   progression: ${progression}\n`;
                   if (ex.equipment_brand) {
                     text += `   equipment_brand: ${ex.equipment_brand}\n`;
+                  }
+                  if (ex.machine) {
+                    text += `   machine: ${gymMachineTitle(ex.machine)}\n`;
+                    if (ex.machine.notes) {
+                      text += `   machine settings: ${ex.machine.notes}\n`;
+                    }
                   }
                   if (ex.ramp_increment) {
                     text += `   ramp_increment: ${ex.ramp_increment > 0 ? '+' : ''}${ex.ramp_increment}kg per working set\n`;
@@ -2279,6 +2323,13 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   }
                 );
               } catch (error) {
+                if (error instanceof ValidationError) {
+                  return toolError(
+                    'VALIDATION',
+                    `Nothing was changed. ${error.message}`,
+                    'Fix that value and retry.'
+                  );
+                }
                 if (
                   error instanceof Error &&
                   error.message.includes('not found')
@@ -2632,7 +2683,17 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 targets.map((target) => target.id),
                 null
               );
-              return formatCoaching(result, targets);
+              // The switch that hides the in-workout prompt (#3167) applies
+              // to the assistant too.
+              const settings = await getWorkoutCoachingSettings(
+                userId,
+                actorUserIdFor(userId)
+              );
+              return formatCoaching(
+                result,
+                targets,
+                settings.variation_suggestions !== false
+              );
             }
 
             default:
@@ -2773,8 +2834,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
     }),
 
     sparky_get_exercise_diary: tool({
-      description:
-        'Returns every exercise diary entry for a date or date range, one record per entry (workouts, hand-logged sets, synced activities, and each device\'s whole-day "Active Calories" row), with each entry\'s sets nested inside it. Paginated: when has_more is true, call again with offset = next_offset.',
+      description: `Returns exercise diary entries for a date or date range, oldest first, with their sets (each set names its exercise_entry_id). Paged: limit (default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE} are returned) and offset; total_count and next_offset say whether more entries exist. For the latest entries use a short range or sparky_get_recent_exercise_entries. A device's daily "Active Calories" summary is left out unless include_daily_energy is true; its calories still count in sparky_get_daily_exercise_totals.`,
       inputSchema: exerciseDiarySchema,
       execute: async (rawArgs) => {
         const parsed = exerciseDiarySchema.safeParse(
@@ -2785,36 +2845,36 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
         }
         try {
           const { startDate, endDate } = exerciseDateRange(parsed.data, tz);
-          const { entries, sets } = await exerciseEntryDb.getExerciseDiaryRange(
-            userId,
-            startDate,
-            endDate
+          const { limit, offset } = normalizePagination(
+            parsed.data.limit,
+            parsed.data.offset
           );
-          const limit = parsed.data.limit ?? 50;
-          const offset = parsed.data.offset ?? 0;
-          const includeSets = parsed.data.include_sets !== false;
-          const setsByEntry = new Map<string, Record<string, unknown>[]>();
-          if (includeSets) {
-            for (const s of sets as Record<string, unknown>[]) {
-              const key = String(s.exercise_entry_id);
-              const list = setsByEntry.get(key) ?? [];
-              list.push(projectDiarySet(s));
-              setsByEntry.set(key, list);
-            }
-          }
-          const page = (entries as Record<string, unknown>[])
-            .slice(offset, offset + limit)
-            .map((row) => {
-              const entry = projectDiaryEntry(row);
-              const entrySets = setsByEntry.get(String(row.id));
-              return entrySets && entrySets.length > 0
-                ? { ...entry, sets: entrySets }
-                : entry;
-            });
+          const { entries, sets, totalCount } =
+            await exerciseEntryDb.getExerciseDiaryPage(
+              userId,
+              startDate,
+              endDate,
+              {
+                limit,
+                offset,
+                includeDailyEnergy: parsed.data.include_daily_energy ?? false,
+              }
+            );
+          const { has_more, next_offset, total_count } = buildPaginatedResult(
+            entries,
+            totalCount,
+            offset
+          );
           const data = {
             start_date: startDate,
             end_date: endDate,
-            ...buildPaginatedResult(page, entries.length, offset),
+            total_count,
+            has_more,
+            next_offset,
+            entries: entries.map(projectExerciseEntry),
+            sets: sets.map((s: Record<string, unknown>) =>
+              compactRecord(s, EXERCISE_SET_DROP)
+            ),
           };
           return formatJsonResult(data);
         } catch (error) {
@@ -2836,7 +2896,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
 
     sparky_get_daily_exercise_totals: tool({
       description:
-        "Returns daily exercise totals for a date or range. entry_count counts workouts only: a day with just a device's Active Calories summary has entry_count 0 but still reports its calories_burned. For the individual entries behind a total, use sparky_get_exercise_diary.",
+        "Returns daily exercise totals for a date or range. entry_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is excluded; a day with only that summary has entry_count 0 but still reports its calories_burned. duration_minutes, distance and steps add up every row of the day, except that a logged workout linked to a synced one counts once, with the synced side's value when it has one.",
       inputSchema: exerciseDateRangeSchema,
       execute: async (rawArgs) => {
         const parsed = exerciseDateRangeSchema.safeParse(
