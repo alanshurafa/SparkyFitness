@@ -26,17 +26,29 @@ export interface LabHistoryQuery {
   limit?: number;
 }
 
-export const listLabMarkers = (): Promise<LabMarkerResponse[]> =>
-  apiCall('/v2/lab-results/markers', { method: 'GET' });
+/** A caller that handles a failure itself can turn off the error toast. */
+interface LabReadOptions {
+  suppressErrorToast?: boolean;
+}
+
+export const listLabMarkers = (
+  options: LabReadOptions = {}
+): Promise<LabMarkerResponse[]> =>
+  apiCall('/v2/lab-results/markers', { method: 'GET', ...options });
 
 /** The newest result of every marker. */
 export const listLatestLabResults = (): Promise<LabResultResponse[]> =>
   apiCall('/v2/lab-results/latest', { method: 'GET' });
 
 export const listLabResults = (
-  query: LabHistoryQuery
+  query: LabHistoryQuery,
+  options: LabReadOptions = {}
 ): Promise<LabResultResponse[]> =>
-  apiCall('/v2/lab-results/entries', { method: 'GET', params: query });
+  apiCall('/v2/lab-results/entries', {
+    method: 'GET',
+    params: query,
+    ...options,
+  });
 
 export const createLabResult = (
   body: CreateLabResultBody

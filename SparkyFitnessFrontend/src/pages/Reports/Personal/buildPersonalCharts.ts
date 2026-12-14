@@ -64,14 +64,16 @@ const ECHO_TOLERANCE = 0.004;
 export const buildPersonalCharts = (
   checkIns: CheckInRow[],
   categories: ReadonlyMap<string, CategoryData>,
-  weight: WeightDisplay
+  weight: WeightDisplay,
+  /** Categories whose readings another chart shows; they are left out here. */
+  omitted: ReadonlySet<string> = new Set()
 ): BuiltChart[] => {
   const categoryPoints = (
     name: string,
     conversion: PlanConversion
   ): SeriesPoint[] => {
     const category = categories.get(name);
-    if (!category) return [];
+    if (!category || omitted.has(name)) return [];
     const fromName = sourceFromCategory(category.name);
     // What the category is named for says more than how a row was entered.
     const sourceOf = (row: RawMeasurementRow) => {

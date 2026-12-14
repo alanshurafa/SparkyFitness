@@ -25,7 +25,8 @@ export const invalidateLabs = (queryClient: QueryClient) =>
 export const useLabMarkers = () =>
   useQuery({
     queryKey: labKeys.markers(),
-    queryFn: labApi.listLabMarkers,
+    // Not passed directly: the query context is not request options.
+    queryFn: () => labApi.listLabMarkers(),
     meta: {
       errorMessage: i18n.t(
         'labs.loadFailed',

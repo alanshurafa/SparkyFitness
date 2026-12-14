@@ -1,6 +1,13 @@
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
+import type { LabMarkerResponse, LabResultResponse } from '@workspace/shared';
 import { checkInKeys } from '@/api/keys/checkin';
+import { labKeys } from '@/api/keys/labs';
+import {
+  LAB_HISTORY_LIMIT,
+  listLabMarkers,
+  listLabResults,
+} from '@/api/Labs/labResultsApi';
 import {
   listInjections,
   listMedications,
@@ -148,5 +155,37 @@ export const usePersonalReportsExtras = (
     injected,
     goalWeightKg:
       ownData && Number.isFinite(goalKg) && goalKg > 0 ? goalKg : null,
+  };
+};
+
+const NO_LAB_MARKERS: LabMarkerResponse[] = [];
+const NO_LAB_RESULTS: LabResultResponse[] = [];
+
+/**
+ * Every lab-table result and the user's own lab markers. Like the extras,
+ * they load beside the charts and never hold them up: while loading, or when
+ * the lab routes fail, both lists are empty and the tab draws without them.
+ */
+export const usePersonalLabResults = (userId: string | null | undefined) => {
+  // Under the lab keys, so saving or importing a result refreshes these too.
+  const markersQuery = useQuery({
+    queryKey: [...labKeys.all, 'personalReports', 'markers', userId] as const,
+    queryFn: () => listLabMarkers({ suppressErrorToast: true }),
+    enabled: !!userId,
+    retry: false,
+  });
+  const resultsQuery = useQuery({
+    queryKey: [...labKeys.all, 'personalReports', 'results', userId] as const,
+    queryFn: () =>
+      listLabResults(
+        { limit: LAB_HISTORY_LIMIT },
+        { suppressErrorToast: true }
+      ),
+    enabled: !!userId,
+    retry: false,
+  });
+  return {
+    markers: markersQuery.data ?? NO_LAB_MARKERS,
+    results: resultsQuery.data ?? NO_LAB_RESULTS,
   };
 };
