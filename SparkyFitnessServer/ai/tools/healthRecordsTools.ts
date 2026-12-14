@@ -59,7 +59,7 @@ const PRESET_NAME_BY_KEY = new Map(
   LAB_MARKER_PRESETS.map((preset) => [preset.key, preset.displayName])
 );
 
-function markerNameOf(
+export function markerNameOf(
   result: LabResultResponse,
   customNames: Map<string, string>
 ): string {
@@ -72,7 +72,7 @@ function markerNameOf(
   );
 }
 
-function statusOf(result: LabResultResponse) {
+export function statusOf(result: LabResultResponse) {
   return result.value_numeric === null
     ? 'unknown'
     : labRangeStatus(
@@ -96,7 +96,7 @@ function rangeText(result: LabResultResponse): string | undefined {
  * and one JSON object per result would run past the result size limit long
  * before the list ended.
  */
-function resultLine(result: LabResultResponse, name?: string): string {
+export function resultLine(result: LabResultResponse, name?: string): string {
   const value = result.value_numeric ?? result.value_text ?? '?';
   const range = rangeText(result);
   const status = statusOf(result);
@@ -113,7 +113,7 @@ function resultLine(result: LabResultResponse, name?: string): string {
  * The lines from `offset` that fit one result, and where the next call starts.
  * Sized by characters, not by count: marker names run from 3 to 120 characters.
  */
-function pageOfLines(lines: string[], offset: number) {
+export function pageOfLines(lines: string[], offset: number) {
   const page: string[] = [];
   let used = 0;
   for (let i = offset; i < lines.length; i += 1) {
@@ -138,7 +138,9 @@ function pageOfLines(lines: string[], offset: number) {
   };
 }
 
-async function loadCustomNames(userId: string): Promise<Map<string, string>> {
+export async function loadCustomNames(
+  userId: string
+): Promise<Map<string, string>> {
   const markers = await listLabMarkers(userId, actorUserIdFor(userId));
   return new Map(markers.map((marker) => [marker.id, marker.name]));
 }
@@ -344,13 +346,13 @@ const VERY_LOW = 54;
 const VERY_HIGH = 250;
 const DEFAULT_CADENCE_MINUTES = 5;
 
-interface Reading {
+export interface Reading {
   day: string;
   ms: number;
   mgDl: number;
 }
 
-interface GlucoseBucket {
+export interface GlucoseBucket {
   entry_date: unknown;
   source_provider?: string | null;
   samples: Array<{ t: string; mmol_l: number }>;
@@ -361,7 +363,7 @@ interface GlucoseBucket {
  * phone health store that copies it); counting both would double every
  * reading, so the fuller one stands for the day.
  */
-function readingsByDay(buckets: GlucoseBucket[]) {
+export function readingsByDay(buckets: GlucoseBucket[]) {
   const best = new Map<string, GlucoseBucket>();
   for (const bucket of buckets) {
     const day = dayString(bucket.entry_date);
@@ -392,7 +394,7 @@ function readingsByDay(buckets: GlucoseBucket[]) {
 }
 
 /** Typical minutes between readings, from the data itself (5 for most sensors). */
-function cadenceMinutes(readings: Reading[]): number {
+export function cadenceMinutes(readings: Reading[]): number {
   const gaps: number[] = [];
   for (let i = 1; i < readings.length; i += 1) {
     const gap = (readings[i]!.ms - readings[i - 1]!.ms) / 60000;
@@ -407,7 +409,7 @@ function cadenceMinutes(readings: Reading[]): number {
 const percent = (part: number, whole: number) =>
   whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10;
 
-function glucoseFigures(
+export function glucoseFigures(
   readings: Reading[],
   unit: GlucoseUnit,
   low: number,
@@ -460,6 +462,64 @@ function glucoseFigures(
   };
 }
 
+/** The stored glucose readings of a span, one source per day, oldest first. */
+export async function loadGlucoseReadings(
+  userId: string,
+  start: string,
+  end: string
+) {
+  const buckets = (await getHealthMetricSamples(
+    userId,
+    actorUserIdFor(userId),
+    'blood_glucose',
+    start,
+    end
+  )) as GlucoseBucket[];
+  return readingsByDay(buckets);
+}
+
+/**
+ * The figures of a span with readings: wear, the range shares and the glucose
+ * management indicator. Shared with the health summary so both report the
+ * same numbers for the same days.
+ */
+export function glucoseSpanFigures(
+  readings: Reading[],
+  start: string,
+  end: string,
+  tz: string,
+  unit: GlucoseUnit,
+  low: number = DEFAULT_TARGET_LOW,
+  high: number = DEFAULT_TARGET_HIGH
+) {
+  let days = 0;
+  for (let day = start; compareDays(day, end) <= 0; day = addDays(day, 1)) {
+    days += 1;
+  }
+  const cadence = cadenceMinutes(readings);
+  // Today is only as long as the clock says, so a full sensor day so far is
+  // not reported as half a day of gaps.
+  const now = instantHourMinute(new Date(), tz);
+  const minutesInSpan =
+    end === todayInZone(tz)
+      ? (days - 1) * 1440 + Math.max(cadence, now.hour * 60 + now.minute)
+      : days * 1440;
+  const mean = readings.reduce((acc, r) => acc + r.mgDl, 0) / readings.length;
+  return {
+    days_in_span: days,
+    days_with_readings: new Set(readings.map((r) => r.day)).size,
+    minutes_between_readings: cadence,
+    sensor_coverage_percent: Math.min(
+      100,
+      percent(readings.length * cadence, minutesInSpan)
+    ),
+    ...glucoseFigures(readings, unit, low, high),
+    // Glucose management indicator (Bergenstal 2018): an estimate of HbA1c
+    // from the average, meant for 14 days or more of mostly complete wear.
+    gmi_percent: Math.round((3.31 + 0.02392 * mean) * 10) / 10,
+  };
+}
+
 async function glucoseReport(
   userId: string,
   tz: string,
@@ -486,14 +546,8 @@ async function glucoseReport(
     );
   }
 
-  const [buckets, prefs] = await Promise.all([
-    getHealthMetricSamples(
-      userId,
-      actorUserIdFor(userId),
-      'blood_glucose',
-      start,
-      end
-    ) as Promise<GlucoseBucket[]>,
+  const [{ readings, sources }, prefs] = await Promise.all([
+    loadGlucoseReadings(userId, start, end),
     preferenceService
       .getUserPreferences(actorUserIdFor(userId), userId)
       .catch(() => null),
@@ -501,12 +555,7 @@ async function glucoseReport(
   const prefUnit = (prefs as { default_glucose_unit?: unknown } | null)
     ?.default_glucose_unit;
   const unit: GlucoseUnit = isGlucoseUnit(prefUnit) ? prefUnit : 'mmol/L';
-  const { readings, sources } = readingsByDay(buckets);
 
-  let days = 0;
-  for (let day = start; compareDays(day, end) <= 0; day = addDays(day, 1)) {
-    days += 1;
-  }
   const header = {
     start_date: start,
     end_date: end,
@@ -523,31 +572,10 @@ async function glucoseReport(
     };
   }
 
-  const cadence = cadenceMinutes(readings);
-  // Today is only as long as the clock says, so a full sensor day so far is
-  // not reported as half a day of gaps.
-  const now = instantHourMinute(new Date(), tz);
-  const minutesInSpan =
-    end === today
-      ? (days - 1) * 1440 + Math.max(cadence, now.hour * 60 + now.minute)
-      : days * 1440;
-  const daysWithReadings = new Set(readings.map((r) => r.day)).size;
-  const overall = glucoseFigures(readings, unit, low, high);
-  const mean = readings.reduce((acc, r) => acc + r.mgDl, 0) / readings.length;
   const summary = {
     ...header,
     sources,
-    days_in_span: days,
-    days_with_readings: daysWithReadings,
-    minutes_between_readings: cadence,
-    sensor_coverage_percent: Math.min(
-      100,
-      percent(readings.length * cadence, minutesInSpan)
-    ),
-    ...overall,
-    // Glucose management indicator (Bergenstal 2018): an estimate of HbA1c
-    // from the average, meant for 14 days or more of mostly complete wear.
-    gmi_percent: Math.round((3.31 + 0.02392 * mean) * 10) / 10,
+    ...glucoseSpanFigures(readings, start, end, tz, unit, low, high),
   };
 
   if (args.action === 'summary') return summary;

@@ -107,6 +107,8 @@ const MedicationFieldsSchema = z.object({
   is_quick: z.boolean().optional(),
   is_glp1: z.boolean().optional(),
   is_supplement: z.boolean().optional(),
+  is_critical: z.boolean().optional(),
+  drug_class: z.string().trim().max(120).nullable().optional(),
   nutrients: MedicationNutrientsSchema.optional(),
   notes: optionalNullableString,
   source: z.string().optional(),

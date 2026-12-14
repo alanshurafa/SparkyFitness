@@ -27,7 +27,8 @@ export const CATEGORY_SUMMARIES: Record<ChatToolCategorySlug, string> = {
   vision: 'analyze food photos and scan nutrition labels',
   profile:
     'profile details, preferences, units, timezone, habits, connected integrations, and synced-data listing',
-  medications: 'medication and GLP-1 tracking',
+  medications:
+    'medication and GLP-1 tracking, and safety flags (low glucose events, missed doses of critical medications, two medications of the same class)',
 };
 
 const EnableToolsSchema = z.object({

@@ -449,6 +449,21 @@ const listImmunizationsSchema = z
   })
   .strict();
 
+const listAppointmentsSchema = z
+  .object({
+    action: z.literal('list_appointments'),
+    start_date: dateSchema
+      .optional()
+      .describe(withDayNote('Only appointments on or after this day')),
+    end_date: dateSchema
+      .optional()
+      .describe(withDayNote('Only appointments on or before this day')),
+    offset: historyOffsetSchema.describe(
+      'Where to continue a long list: the next_offset of the last call.'
+    ),
+  })
+  .strict();
+
 export const manageCheckinSchema = z.discriminatedUnion('action', [
   logBiometricsSchema,
   logCustomMetricSchema,
@@ -465,6 +480,7 @@ export const manageCheckinSchema = z.discriminatedUnion('action', [
   logBloodPressureSchema,
   getBloodPressureSummarySchema,
   listImmunizationsSchema,
+  listAppointmentsSchema,
 ]);
 
 export type ManageCheckinInput = z.infer<typeof manageCheckinSchema>;
@@ -490,6 +506,7 @@ export const manageCheckinInput = z.object({
       'log_blood_pressure',
       'get_blood_pressure_summary',
       'list_immunizations',
+      'list_appointments',
     ])
     .optional()
     .describe('Action to perform; see tool description for per-action fields.'),

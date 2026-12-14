@@ -68,6 +68,7 @@ Monitor your weight, sleep, mood, and daily habits.
 | **Oral Care**      | `get_oral_care_summary`       | "Did I brush twice a day this week?"            |
 | **Lab Results**    | `sparky_get_lab_results`      | "How has my LDL changed over two years?"        |
 | **Glucose (CGM)**  | `sparky_get_glucose_summary`  | "What was my time in range the last 14 days?"   |
+| **Safety Flags**   | `sparky_get_safety_flags`     | "Anything I should raise with my doctor from the last two weeks?" |
 | **Blood Pressure** | `log_blood_pressure`, `get_blood_pressure_summary` | "Log 122 over 79 with a pulse of 64." |
 | **Immunizations**  | `list_immunizations`          | "Which vaccines am I due for?"                  |
 | **Provider Sync**  | `sparky_sync_providers`       | "Sync my providers, then show today's steps."   |

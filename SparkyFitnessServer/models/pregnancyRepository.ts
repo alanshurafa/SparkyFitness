@@ -522,16 +522,32 @@ async function updateAppointment(
   }
 }
 
-async function listAppointments(userId: string, upcomingOnly = false) {
+/**
+ * Appointments oldest first. `range` keeps those scheduled at or after `from`
+ * and before `to` (UTC instants; either may be left out).
+ */
+async function listAppointments(
+  userId: string,
+  upcomingOnly = false,
+  range: { from?: Date; to?: Date } = {}
+) {
   const client = await getClient(userId);
   try {
-    const where = upcomingOnly
-      ? 'user_id = $1 AND scheduled_at >= NOW()'
-      : 'user_id = $1';
+    const params: unknown[] = [userId];
+    const where = ['user_id = $1'];
+    if (upcomingOnly) where.push('scheduled_at >= NOW()');
+    if (range.from) {
+      params.push(range.from);
+      where.push(`scheduled_at >= $${params.length}`);
+    }
+    if (range.to) {
+      params.push(range.to);
+      where.push(`scheduled_at < $${params.length}`);
+    }
     const result = await client.query(
-      `SELECT ${APPT_COLS} FROM health_appointments WHERE ${where}
+      `SELECT ${APPT_COLS} FROM health_appointments WHERE ${where.join(' AND ')}
        ORDER BY scheduled_at ASC`,
-      [userId]
+      params
     );
     return result.rows;
   } finally {

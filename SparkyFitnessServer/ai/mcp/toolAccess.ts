@@ -88,6 +88,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_oral_care_summary',
     'get_blood_pressure_summary',
     'list_immunizations',
+    'list_appointments',
   ],
   sparky_manage_progress_photos: ['list_photo_dates', 'list_photos'],
   sparky_get_lab_results: 'read',
@@ -136,6 +137,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   sparky_get_dashboard: 'read',
   sparky_compare_metrics: 'read',
   // medications
+  sparky_get_safety_flags: 'read',
   sparky_manage_medications: [
     'list_medications',
     'get_medication',

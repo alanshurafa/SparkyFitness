@@ -392,6 +392,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'log_blood_pressure',
         'get_blood_pressure_summary',
         'list_immunizations',
+        'list_appointments',
       ],
     },
     {

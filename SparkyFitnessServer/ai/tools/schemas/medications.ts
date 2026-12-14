@@ -2,6 +2,21 @@ import { z } from 'zod';
 import { MedicationNutrientsSchema } from '../../../schemas/medicationSchemas.js';
 import { optionalDateSchema, uuidSchema, withDayNote } from './common.js';
 
+const isCriticalSchema = z
+  .boolean()
+  .optional()
+  .describe(
+    'Whether a missed dose of this medication matters enough to be reported by the safety flags. Set only when the user says so.'
+  );
+
+const drugClassText = z
+  .string()
+  .trim()
+  .max(120)
+  .describe(
+    'Drug class as the user or their prescription names it. Two active medications with the same class are reported as a possible duplicate.'
+  );
+
 const listMedicationsSchema = z
   .object({
     action: z.literal('list_medications'),
@@ -176,6 +191,8 @@ const createMedicationSchema = z
       .boolean()
       .optional()
       .describe('Whether this is a supplement rather than a prescription'),
+    is_critical: isCriticalSchema,
+    drug_class: drugClassText.optional(),
     is_active: z
       .boolean()
       .optional()
@@ -217,6 +234,8 @@ const updateMedicationSchema = z
     reason_text: z.string().nullable().optional().describe('New reason'),
     is_glp1: z.boolean().optional().describe('Set GLP-1 flag'),
     is_supplement: z.boolean().optional().describe('Set supplement flag'),
+    is_critical: isCriticalSchema,
+    drug_class: drugClassText.nullable().optional(),
     is_active: z.boolean().optional().describe('Set active flag'),
     nutrients: MedicationNutrientsSchema.optional().describe(
       'Nutrients in ONE serving of a supplement (only for is_supplement), as {nutrient_key: amount} using the same keys and units as food nutrients, e.g. {"vitamin_c": 90, "calcium": 200, "custom_nutrients": {"Vitamin D": 25}}. Replaces the stored nutrients.'
@@ -464,6 +483,8 @@ export const manageMedicationsInput = z.object({
     .boolean()
     .optional()
     .describe('Whether this is a supplement'),
+  is_critical: isCriticalSchema,
+  drug_class: drugClassText.nullable().optional(),
   is_active: z
     .boolean()
     .optional()

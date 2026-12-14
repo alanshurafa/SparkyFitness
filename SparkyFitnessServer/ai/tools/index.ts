@@ -40,6 +40,7 @@ import { buildGoalTools } from './goalTools.js';
 import { buildHabitTools } from './habitTools.js';
 import { buildMealPlanTools } from './mealPlansTools.js';
 import { buildMedicationTools } from './medicationTools.js';
+import { buildSafetyFlagsTools } from './safetyFlagsTools.js';
 import { buildSymptomTools } from './symptomTools.js';
 import { ENABLE_TOOLS_TOOL_NAME, buildMetaTools } from './metaTools.js';
 import { buildProfileTools } from './profileTools.js';
@@ -160,7 +161,10 @@ const CATEGORY_BUILDERS: Record<
     (u, tz) => buildDashboardTools(u, tz),
     (u, tz) => buildCompareTools(u, tz),
   ],
-  medications: [(u, tz) => buildMedicationTools(u, tz)],
+  medications: [
+    (u, tz) => buildMedicationTools(u, tz),
+    (u, tz) => buildSafetyFlagsTools(u, tz),
+  ],
 };
 
 // Composition order: the core categories first (a strict prefix of the full

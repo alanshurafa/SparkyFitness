@@ -64,6 +64,7 @@ const EXPECTED_TOOLS = [
   'sparky_get_recent_exercise_entries',
   'sparky_get_recent_food_entries',
   'sparky_get_report',
+  'sparky_get_safety_flags',
   'sparky_get_sleep_science',
   'sparky_get_synced_data',
   'sparky_list_exercises',

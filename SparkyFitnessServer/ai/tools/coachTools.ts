@@ -6,7 +6,7 @@ import {
   ENERGY_DENSITY_KCAL_PER_KG,
   chatScoreToMoodValue,
 } from '@workspace/shared';
-import type { CalorieTargetReview } from '@workspace/shared';
+import type { CalorieTargetReview, LabResultResponse } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import calorieTargetReviewService from '../../services/calorieTargetReviewService.js';
 import goalService from '../../services/goalService.js';
@@ -28,6 +28,16 @@ import {
   ReviewCalorieTargetSchema,
 } from './schemas/coach.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
+import { listLabResults } from '../../models/labResultRepository.js';
+import { GLUCOSE_MAX_DAYS } from './schemas/healthRecords.js';
+import {
+  glucoseSpanFigures,
+  loadCustomNames,
+  loadGlucoseReadings,
+  markerNameOf,
+  resultLine,
+  statusOf,
+} from './healthRecordsTools.js';
 
 // Trend math and pattern classification ported from MCP's coachService; the
 // SQL lives in models/coachRepository.ts.
@@ -44,6 +54,7 @@ function thirtyDayWindowStart(end: string): string {
 
 async function getHealthSummary(
   userId: string,
+  tz: string,
   startDate: string,
   endDate?: string
 ): Promise<Record<string, unknown>> {
@@ -93,6 +104,19 @@ async function getHealthSummary(
     end
   );
 
+  // Read last and each on its own: a section that cannot be read is left out
+  // rather than failing the summary.
+  const [glucose, labsChanged] = await Promise.all([
+    glucoseSection(userId, tz, startDate, end).catch((error) => {
+      log('warn', '[Coach Tool] health summary glucose skipped:', error);
+      return undefined;
+    }),
+    labsChangedSection(userId, startDate, end).catch((error) => {
+      log('warn', '[Coach Tool] health summary labs skipped:', error);
+      return undefined;
+    }),
+  ]);
+
   return {
     period: { start_date: startDate, end_date: end },
     nutrition: {
@@ -116,6 +140,84 @@ async function getHealthSummary(
     hydration: {
       total_water_ml: Number(water.total_water),
     },
+    ...(glucose ? { glucose } : {}),
+    ...(labsChanged ? labsChanged : {}),
+  };
+}
+
+/** Lab markers listed in the summary; the rest are counted. */
+const LABS_CHANGED_CAP = 12;
+
+/** Glucose monitor figures for the span, in mg/dL; undefined with no readings. */
+async function glucoseSection(
+  userId: string,
+  tz: string,
+  startDate: string,
+  endDate: string
+) {
+  const today = todayInZone(tz);
+  const end = endDate > today ? today : endDate;
+  if (startDate > end) return undefined;
+  if (addDays(startDate, GLUCOSE_MAX_DAYS.summary - 1) < end) return undefined;
+  const { readings } = await loadGlucoseReadings(userId, startDate, end);
+  if (readings.length === 0) return undefined;
+  const figures = glucoseSpanFigures(readings, startDate, end, tz, 'mg/dL');
+  if (!('average' in figures)) return undefined;
+  return {
+    unit: 'mg/dL',
+    target_range: '70 to 180',
+    readings: figures.readings,
+    days_with_readings: figures.days_with_readings,
+    sensor_coverage_percent: figures.sensor_coverage_percent,
+    average: figures.average,
+    time_in_range_percent: figures.time_in_range_percent,
+    time_below_range_percent: figures.time_below_range_percent,
+    time_above_range_percent: figures.time_above_range_percent,
+  };
+}
+
+/**
+ * Lab markers whose most recent result up to the end of the span is dated
+ * inside it, one line each with the result before it. Undefined with none.
+ */
+async function labsChangedSection(
+  userId: string,
+  startDate: string,
+  endDate: string
+) {
+  const [results, customNames] = await Promise.all([
+    listLabResults(userId, { endDate, limit: 5000 }, actorUserIdFor(userId)),
+    loadCustomNames(userId),
+  ]);
+  // Newest first, so the first two of a marker are its latest and the one before.
+  const byMarker = new Map<string, LabResultResponse[]>();
+  for (const result of results) {
+    const key =
+      result.marker_key ??
+      result.custom_marker_id ??
+      markerNameOf(result, customNames);
+    const list = byMarker.get(key) ?? [];
+    if (list.length < 2) list.push(result);
+    byMarker.set(key, list);
+  }
+  const lines: string[] = [];
+  for (const [latest, previous] of byMarker.values()) {
+    if (!latest || dayString(latest.entry_date) < startDate) continue;
+    let line = resultLine(latest, markerNameOf(latest, customNames));
+    if (previous) {
+      const status = statusOf(previous);
+      const value = previous.value_numeric ?? previous.value_text ?? '?';
+      line += ` | previous ${value}${previous.unit ? ` ${previous.unit}` : ''} (${dayString(previous.entry_date)}${status === 'low' || status === 'high' ? `; ${status.toUpperCase()}` : ''})`;
+    }
+    lines.push(line);
+  }
+  if (lines.length === 0) return undefined;
+  lines.sort((a, b) => a.localeCompare(b));
+  return {
+    labs_changed: lines.slice(0, LABS_CHANGED_CAP),
+    ...(lines.length > LABS_CHANGED_CAP
+      ? { labs_changed_more: lines.length - LABS_CHANGED_CAP }
+      : {}),
   };
 }
 
@@ -615,7 +717,7 @@ export function buildCoachTools(userId: string, tz: string) {
   return {
     sparky_get_health_summary: tool({
       description:
-        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range. Nutrition values are in kcal and grams, from the same per-day totals as sparky_get_nutrition_summary (supplement doses included); avg_daily_* average over the days_logged days with any food or supplement logged. workout_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once.",
+        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range. Nutrition values are in kcal and grams, from the same per-day totals as sparky_get_nutrition_summary (supplement doses included); avg_daily_* average over the days_logged days with any food or supplement logged. workout_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once. glucose (only when glucose monitor readings exist in the span) gives the same figures as sparky_get_glucose_summary for those days, in mg/dL. labs_changed (only when a lab result is dated in the span) lists each marker whose latest result falls in the span, one line each in the form 'marker: value unit (date; range; LOW or HIGH) | previous value unit (date; LOW or HIGH)'; LOW and HIGH are against the range the report printed. Report the figures; do not diagnose, and leave treatment or medication decisions to the user's clinician.",
       inputSchema: GetHealthSummarySchema,
       execute: async (rawArgs) => {
         const rawArgsWithDefaults = {
@@ -631,6 +733,7 @@ export function buildCoachTools(userId: string, tz: string) {
         try {
           const result = await getHealthSummary(
             userId,
+            tz,
             parsed.data.start_date!,
             parsed.data.end_date
           );

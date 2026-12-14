@@ -64,6 +64,8 @@ import {
   type ManageCheckinInput,
 } from './schemas/checkin.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
+import pregnancyRepository from '../../models/pregnancyRepository.js';
+import { pageOfLines } from './healthRecordsTools.js';
 
 interface BiometricsRow {
   entry_date: string;
@@ -137,7 +139,34 @@ const VALID_ACTIONS = [
   'log_blood_pressure',
   'get_blood_pressure_summary',
   'list_immunizations',
+  'list_appointments',
 ];
+
+interface AppointmentRow {
+  scheduled_at: Date | string;
+  appointment_type: string | null;
+  title: string | null;
+  location: string | null;
+  notes: string | null;
+}
+
+/** Characters of an appointment's notes shown in its line. */
+const APPOINTMENT_NOTE_CHARACTERS = 120;
+
+/** One appointment as one line: local day and time, type, title, place, notes. */
+function appointmentLine(row: AppointmentRow, tz: string): string {
+  const { hour, minute } = instantHourMinute(row.scheduled_at, tz);
+  const when = `${instantToDay(row.scheduled_at, tz)} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const note = row.notes?.replace(/\s+/g, ' ').trim();
+  return [
+    `${when}, ${row.appointment_type || 'other'}`,
+    row.title ? `: ${row.title}` : '',
+    row.location ? `, at ${row.location}` : '',
+    note
+      ? `; ${note.length > APPOINTMENT_NOTE_CHARACTERS ? `${note.slice(0, APPOINTMENT_NOTE_CHARACTERS)}...` : note}`
+      : '',
+  ].join('');
+}
 
 /** How many vaccines `list_immunizations` returns before it says it was cut off. */
 const LIST_IMMUNIZATIONS_LIMIT = 200;
@@ -371,7 +400,8 @@ Actions:
 - get_oral_care_summary(start_date?, end_date?) — brushing per day against the daily goal, other oral care (flossing, mouthwash, ...) and the streak; defaults to the last 7 days. A brush logged in Sparky that a synced toothbrush also recorded counts once
 - log_blood_pressure(systolic_mmhg, diastolic_mmhg, pulse_bpm?, arm?:"left"|"right", body_position?:"sitting"|"standing"|"lying"|"reclining", notes?, taken_at?:ISO8601, entry_date?) — one reading in mmHg, taken now unless taken_at (or entry_date, which uses noon) says otherwise
 - get_blood_pressure_summary(start_date?, end_date?) — readings with their category, the average, morning and evening averages, the highest and lowest and a home average (first day left out, needs 5 days); defaults to the last 30 days. Information only, not a diagnosis: never diagnose, and suggest talking to a clinician about concerning readings
-- list_immunizations(start_date?, end_date?) — the vaccines the person has had, newest first: name, date given, dose, lot, who gave it, next-due date and whether it is overdue or due soon; start_date/end_date limit by the day it was given`,
+- list_immunizations(start_date?, end_date?) — the vaccines the person has had, newest first: name, date given, dose, lot, who gave it, next-due date and whether it is overdue or due soon; start_date/end_date limit by the day it was given
+- list_appointments(start_date?, end_date?, offset?) — health appointments, newest first, one line each in the form line_format names (local day and time in the person's timezone, type, title, place, notes cut at 120 characters); start_date/end_date limit by the local day. A long list comes in parts: when next_offset is present, call again with that offset`,
       inputSchema: manageCheckinInput,
       execute: async (rawArgs) => {
         // Empty placeholders (metrics [], "[]" or null; limit/offset null or
@@ -1436,6 +1466,41 @@ Actions:
                     : 'none',
                   notes: record.notes,
                 })),
+              });
+            }
+
+            case 'list_appointments': {
+              if (
+                args.start_date &&
+                args.end_date &&
+                args.start_date > args.end_date
+              ) {
+                return ERRORS.VALIDATION(
+                  'start_date must not be after end_date.'
+                );
+              }
+              const rows = (await pregnancyRepository.listAppointments(
+                userId,
+                false,
+                {
+                  from: args.start_date
+                    ? dayToUtcRange(args.start_date, tz).start
+                    : undefined,
+                  to: args.end_date
+                    ? dayToUtcRange(args.end_date, tz).end
+                    : undefined,
+                }
+              )) as AppointmentRow[];
+              const lines = rows
+                .reverse()
+                .map((row) => appointmentLine(row, tz));
+              const { page, paging } = pageOfLines(lines, args.offset ?? 0);
+              return formatJsonResult({
+                count: lines.length,
+                line_format:
+                  'local day and time, type: title, at location; notes (cut at 120 characters), newest first',
+                ...paging,
+                appointments: page,
               });
             }
 

@@ -44,6 +44,8 @@ interface MedicationDetailRow extends MedicationRow {
   dose_unit: string | null;
   is_glp1: boolean;
   is_supplement?: boolean | null;
+  is_critical?: boolean | null;
+  drug_class?: string | null;
   nutrients?: Record<string, unknown> | null;
   reason_text: string | null;
   notes: string | null;
@@ -128,6 +130,8 @@ interface PreProcessedArgs {
   reason_text?: string | null;
   is_glp1?: boolean;
   is_supplement?: boolean;
+  is_critical?: boolean;
+  drug_class?: string | null;
   nutrients?: MedicationNutrients;
   is_active?: boolean;
   schedule_id?: string;
@@ -235,8 +239,8 @@ export function buildMedicationTools(userId: string, tz: string) {
 Actions:
 - list_medications(glp1_only?, active_only?)
 - get_medication(medication_id)
-- create_medication(name, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, nutrients?, is_active?, notes?)
-- update_medication(medication_id, name?, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, nutrients?, is_active?, notes?)
+- create_medication(name, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, is_critical?, drug_class?, nutrients?, is_active?, notes?)
+- update_medication(medication_id, name?, strength_value?, strength_unit?, dose_amount?, dose_unit?, type_id?, reason_text?, is_glp1?, is_supplement?, is_critical?, drug_class?, nutrients?, is_active?, notes?)
 - delete_medication(medication_id)
 - list_schedules(medication_id)
 - add_schedule(medication_id, schedule_type_id?, time_of_day?, dose_amount?, days_of_week?, interval_days?, with_meal?, prn_reason?, start_date?)
@@ -286,6 +290,8 @@ Actions:
               args.reason_text !== undefined ||
               args.is_glp1 !== undefined ||
               args.is_supplement !== undefined ||
+              args.is_critical !== undefined ||
+              args.drug_class !== undefined ||
               args.nutrients !== undefined ||
               args.is_active !== undefined;
             if (args.entry_id) {
@@ -414,6 +420,8 @@ Actions:
                 );
                 if (facts) text += `\nNutrients per serving: ${facts}`;
               }
+              if (med.is_critical) text += '\nCritical: Yes';
+              if (med.drug_class) text += `\nDrug class: ${med.drug_class}`;
               if (med.reason_text) text += `\nReason: ${med.reason_text}`;
               if (med.notes) text += `\nNotes: ${med.notes}`;
               text += `\nID: ${med.id}`;
@@ -578,6 +586,8 @@ Actions:
                     boolean | undefined,
                   nutrients: nutritionFields.nutrients as
                     MedicationNutrients | undefined,
+                  is_critical: args.is_critical,
+                  drug_class: args.drug_class || undefined,
                   is_active: args.is_active,
                   notes: args.notes ?? undefined,
                 });
@@ -627,6 +637,12 @@ Actions:
                       boolean | undefined,
                     nutrients: nutritionFields.nutrients as
                       MedicationNutrients | undefined,
+                    is_critical: args.is_critical,
+                    // An empty class clears it, like null.
+                    drug_class:
+                      args.drug_class === undefined
+                        ? undefined
+                        : args.drug_class || null,
                     is_active: args.is_active,
                     notes: args.notes,
                   }

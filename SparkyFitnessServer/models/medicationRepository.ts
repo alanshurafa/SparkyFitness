@@ -12,7 +12,7 @@ const MED_COLS = `id, user_id, name, display_name, type_id, route_id,
   strength_value, strength_unit, dose_amount, dose_unit, rxnorm_rxcui, ndc,
   prescriber, pharmacy, rx_number, reason_text, effectiveness_rating,
   color, icon, photo_path, is_active, is_quick, is_glp1, is_supplement, nutrients, notes,
-  source, custom_fields, created_at, updated_at`;
+  source, custom_fields, is_critical, drug_class, created_at, updated_at`;
 
 const SCHEDULE_COLS = `id, medication_id, user_id, schedule_type_id, time_of_day,
   dose_amount, days_of_week, interval_days, day_of_month, cycle_on_days, cycle_off_days,
@@ -28,11 +28,13 @@ async function createMedication(userId: string, data: CreateMedicationBody) {
          user_id, name, display_name, type_id, route_id, strength_value, strength_unit,
          dose_amount, dose_unit, rxnorm_rxcui, ndc, prescriber, pharmacy, rx_number,
          reason_text, effectiveness_rating, color, icon, photo_path, is_active, is_quick,
-         is_glp1, is_supplement, nutrients, notes, source, custom_fields)
+         is_glp1, is_supplement, nutrients, notes, source, custom_fields,
+         is_critical, drug_class)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
          COALESCE($20, TRUE), COALESCE($21, FALSE), COALESCE($22, FALSE),
          COALESCE($23, FALSE), COALESCE($24, '{}'::jsonb), $25,
-         COALESCE($26, 'manual'), COALESCE($27, '{}'::jsonb))
+         COALESCE($26, 'manual'), COALESCE($27, '{}'::jsonb),
+         COALESCE($28, FALSE), $29)
        RETURNING ${MED_COLS}`,
       [
         userId,
@@ -62,6 +64,8 @@ async function createMedication(userId: string, data: CreateMedicationBody) {
         data.notes ?? null,
         data.source ?? null,
         data.custom_fields ? JSON.stringify(data.custom_fields) : null,
+        data.is_critical ?? null,
+        data.drug_class ?? null,
       ]
     );
     const med = result.rows[0];
@@ -213,6 +217,8 @@ async function updateMedication(
       'nutrients',
       'notes',
       'custom_fields',
+      'is_critical',
+      'drug_class',
     ];
 
     for (const key of fields) {
