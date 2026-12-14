@@ -140,16 +140,20 @@ const LAB_TAG = /\s*\(lab\)\s*$/i;
 
 /**
  * Categories named "X (lab)" whose marker X has a lab-table chart: the
- * lab-table chart shows those results, so the category is left out.
+ * lab-table chart shows those results, so the category is left out. A
+ * category a hand-built chart draws is kept, so that chart stays whole.
  */
 export const labDoubles = (
   categoryNames: Iterable<string>,
-  labNames: ReadonlySet<string>
+  labNames: ReadonlySet<string>,
+  kept: Iterable<string> = []
 ): ReadonlySet<string> => {
   const doubles = new Set<string>();
   if (labNames.size === 0) return doubles;
+  const keep = new Set(kept);
   for (const name of categoryNames) {
     if (
+      !keep.has(name) &&
       LAB_TAG.test(name) &&
       labNames.has(nameKey(name.replace(LAB_TAG, '')))
     ) {

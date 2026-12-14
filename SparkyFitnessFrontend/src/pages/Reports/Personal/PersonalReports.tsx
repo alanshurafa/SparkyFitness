@@ -10,6 +10,7 @@ import {
 } from '@/hooks/Reports/usePersonalReports';
 import { PersonalReportsView } from './PersonalReportsView';
 import { buildPersonalCharts, decorateCharts } from './buildPersonalCharts';
+import { personalCategoryNames } from './personalChartConfig';
 import { buildLabCharts, labDoubles } from './personalLabs';
 
 /** The Reports > personal tab: loads full history and charts it. */
@@ -79,7 +80,11 @@ export const PersonalReports = () => {
               },
               // A "(lab)" category the lab tables also hold is charted once,
               // from the lab tables.
-              labDoubles(categories.keys(), labCharts.names)
+              labDoubles(
+                categories.keys(),
+                labCharts.names,
+                personalCategoryNames()
+              )
             ),
             ...labCharts.charts,
           ],
