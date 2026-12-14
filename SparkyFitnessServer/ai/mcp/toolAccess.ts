@@ -90,6 +90,8 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'list_immunizations',
   ],
   sparky_manage_progress_photos: ['list_photo_dates', 'list_photos'],
+  sparky_get_lab_results: 'read',
+  sparky_get_glucose_summary: 'read',
   // recalculate_baseline stores a new baseline, so it stays out.
   sparky_get_sleep_science: [
     'sleep_debt',

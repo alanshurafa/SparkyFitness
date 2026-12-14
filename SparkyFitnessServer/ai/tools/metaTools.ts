@@ -18,7 +18,7 @@ export const CATEGORY_SUMMARIES: Record<ChatToolCategorySlug, string> = {
   exercise:
     'log workouts, search exercises, suggest alternative exercises (injury, equipment, variety), rate how workouts felt and explain adaptive workout suggestions, view exercise diaries, exercise stats/analytics, create/manage workout plans and next workouts, follow and adjust a run program such as Beginner 5K',
   checkin:
-    'log weight, measurements, mood, sleep, fasting, check-ins, progress photos, and sleep-science analytics',
+    'log weight, measurements, mood, sleep, fasting, check-ins, progress photos, sleep-science analytics, stored lab results, and glucose monitor (CGM) summaries',
   goals: 'view/change goals and targets',
   reports:
     'daily/weekly summaries, progress reports, trends, TDEE, the daily dashboard calorie-balance summary, and whether two tracked things go together or changed since a habit started',
