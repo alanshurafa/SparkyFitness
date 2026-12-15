@@ -330,6 +330,7 @@ export default defineConfig({
             { text: 'External Providers', link: '/features/settings/external-providers' },
             { text: 'Google Health Connect', link: '/features/settings/google-health' },
             { text: 'Polar', link: '/features/settings/polar' },
+            { text: 'Dexcom', link: '/features/settings/dexcom' },
             { text: 'COROS', link: '/features/settings/coros' },
             { text: 'ZeppBridge (Amazfit / Zepp)', link: '/features/settings/zeppbridge' },
             { text: 'Intervals.icu', link: '/features/settings/intervals' },

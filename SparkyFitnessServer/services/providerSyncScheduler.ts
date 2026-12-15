@@ -5,6 +5,7 @@ import garminService from './garminService.js';
 import { getGarminSyncPhaseErrors } from './garminSyncResult.js';
 import fitbitService from './fitbitService.js';
 import ouraService from './ouraService.js';
+import dexcomService from './dexcomService.js';
 import polarService from './polarService.js';
 import corosService from './corosService.js';
 import stravaService from './stravaService.js';
@@ -140,6 +141,16 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
         result.failedRequiredFetches,
         result.workoutsFailed
       );
+    },
+  },
+  {
+    // Each run re-reads from two days before the last successful sync (30 days
+    // on the first one), so readings Dexcom delivers late are picked up.
+    name: 'Dexcom',
+    types: ['dexcom'],
+    sync: async (p) => {
+      const result = await dexcomService.syncDexcomData(p.user_id, 'scheduled');
+      await updateLastSyncIfComplete('Dexcom', p, result.failedRequiredFetches);
     },
   },
   {

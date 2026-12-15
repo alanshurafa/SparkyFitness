@@ -13,6 +13,7 @@ import {
   handleManualSyncFitbit,
   handleManualSyncGarmin,
   handleManualSyncOura,
+  handleManualSyncDexcom,
   handleManualSyncPolar,
   handleManualSyncCoros,
   handleManualSyncStrava,
@@ -73,6 +74,9 @@ export const useSyncAllMutation = () => {
               break;
             case 'oura':
               await handleManualSyncOura();
+              break;
+            case 'dexcom':
+              await handleManualSyncDexcom();
               break;
             case 'polar':
               await handleManualSyncPolar(provider.id);

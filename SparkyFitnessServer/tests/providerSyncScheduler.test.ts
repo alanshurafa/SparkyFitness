@@ -66,6 +66,9 @@ vi.mock('../services/ouraService.js', () => ({
   default: { syncOuraData: vi.fn() },
 }));
 
+vi.mock('../services/dexcomService.js', () => ({
+  default: { syncDexcomData: vi.fn() },
+}));
 vi.mock('../services/stravaService.js', () => ({
   default: { syncStravaData: vi.fn() },
 }));
@@ -136,14 +139,15 @@ describe('providerSyncScheduler', () => {
     vi.useRealTimers();
   });
 
-  it('contains configurations for all 12 providers', () => {
-    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(12);
+  it('contains configurations for all 13 providers', () => {
+    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(13);
     const providerNames = PROVIDER_SYNC_CONFIGS.map((c) => c.name);
     expect(providerNames).toEqual([
       'Withings',
       'Garmin',
       'Fitbit',
       'Oura',
+      'Dexcom',
       'Strava',
       'Polar',
       'COROS',
@@ -894,8 +898,8 @@ describe('providerSyncScheduler', () => {
 
   it('registers cron jobs on startup for each configured provider', () => {
     const tasks = startProviderSyncSchedulers();
-    expect(tasks).toHaveLength(12);
-    expect(cron.schedule).toHaveBeenCalledTimes(12);
+    expect(tasks).toHaveLength(13);
+    expect(cron.schedule).toHaveBeenCalledTimes(13);
     expect(cron.schedule).toHaveBeenCalledWith(
       '0 * * * *',
       expect.any(Function),

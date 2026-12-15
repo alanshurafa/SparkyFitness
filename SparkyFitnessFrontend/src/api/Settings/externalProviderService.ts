@@ -75,6 +75,7 @@ export const createExternalProvider = async (
         'openfoodfacts',
         'coros_mcp',
         'zeppbridge',
+        'dexcom',
       ].includes(payload.provider_type)
         ? payload.base_url || null
         : null,
@@ -83,6 +84,7 @@ export const createExternalProvider = async (
         'garmin',
         'fitbit',
         'oura',
+        'dexcom',
         'googlehealth',
         'strava',
         'polar',
@@ -305,6 +307,60 @@ export const handleManualSyncOura = async (
     });
   } catch (error: unknown) {
     console.error('Error initiating manual Oura sync:', error);
+    throw error;
+  }
+};
+
+export const handleConnectDexcom = async () => {
+  try {
+    const redirectUri = `${window.location.origin}/dexcom/callback`;
+    const response = await apiCall(
+      `/integrations/dexcom/authorize?redirect_uri=${encodeURIComponent(redirectUri)}`,
+      {
+        method: 'GET',
+      }
+    );
+    if (response && response.authUrl) {
+      window.location.href = response.authUrl;
+    } else {
+      throw new Error('Failed to get Dexcom authorization URL.');
+    }
+  } catch (error: unknown) {
+    console.error('Error connecting to Dexcom:', error);
+    throw error;
+  }
+};
+
+export const handleDisconnectDexcom = async () => {
+  if (
+    !confirm(
+      'Are you sure you want to disconnect from Dexcom? This will revoke access and delete all associated tokens.'
+    )
+  )
+    return;
+
+  try {
+    await apiCall(`/integrations/dexcom/disconnect`, {
+      method: 'POST',
+    });
+  } catch (error: unknown) {
+    console.error('Error disconnecting from Dexcom:', error);
+    throw error;
+  }
+};
+
+export const handleManualSyncDexcom = async (
+  startDate?: string,
+  endDate?: string,
+  mock?: SyncMockOptions
+) => {
+  try {
+    await apiCall(`/integrations/dexcom/sync`, {
+      method: 'POST',
+      body: JSON.stringify({ startDate, endDate, ...mock }),
+    });
+  } catch (error: unknown) {
+    console.error('Error initiating manual Dexcom sync:', error);
     throw error;
   }
 };
@@ -627,6 +683,10 @@ const fetchOuraStatus = async (): Promise<OAuthStatusResponse> => {
   return apiCall('/integrations/oura/status');
 };
 
+const fetchDexcomStatus = async (): Promise<OAuthStatusResponse> => {
+  return apiCall('/integrations/dexcom/status');
+};
+
 const fetchPolarStatus = async (
   providerId: string
 ): Promise<OAuthStatusResponse> => {
@@ -792,6 +852,14 @@ export const getEnrichedProviders = async (): Promise<
               const status = await fetchOuraStatus();
               enriched.oura_last_sync_at = status.lastSyncAt;
               enriched.oura_token_expires = status.tokenExpiresAt;
+            }
+            break;
+          }
+          case 'dexcom': {
+            if (provider.has_token) {
+              const status = await fetchDexcomStatus();
+              enriched.dexcom_last_sync_at = status.lastSyncAt;
+              enriched.dexcom_token_expires = status.tokenExpiresAt;
             }
             break;
           }

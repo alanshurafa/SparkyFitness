@@ -42,6 +42,11 @@ vi.mock('../integrations/fitbit/fitbitService.js', () => ({ default: {} }));
 vi.mock('../services/fitbitService.js', () => ({ default: {} }));
 vi.mock('../integrations/oura/ouraService.js', () => ({ default: {} }));
 vi.mock('../services/ouraService.js', () => ({ default: {} }));
+vi.mock('../integrations/dexcom/dexcomService.js', () => ({
+  default: {},
+  DexcomReauthRequiredError: class extends Error {},
+}));
+vi.mock('../services/dexcomService.js', () => ({ default: {} }));
 vi.mock('../integrations/polar/polarService.js', () => ({ default: {} }));
 vi.mock('../services/polarService.js', () => ({ default: {} }));
 vi.mock('../integrations/strava/stravaService.js', () => ({ default: {} }));
@@ -53,6 +58,7 @@ vi.mock('../services/corosService.js', () => ({ default: {} }));
 
 import fitbitRoutes from '../routes/fitbitRoutes.js';
 import ouraRoutes from '../routes/ouraRoutes.js';
+import dexcomRoutes from '../routes/dexcomRoutes.js';
 import polarRoutes from '../routes/polarRoutes.js';
 import stravaRoutes from '../routes/stravaRoutes.js';
 import withingsRoutes from '../routes/withingsRoutes.js';
@@ -68,6 +74,7 @@ function appWith(mountPath: string, router: express.Router) {
 const cases: Array<[string, express.Router]> = [
   ['/fitbit', fitbitRoutes],
   ['/oura', ouraRoutes],
+  ['/dexcom', dexcomRoutes],
   ['/polar', polarRoutes],
   ['/strava', stravaRoutes],
   ['/withings', withingsRoutes],

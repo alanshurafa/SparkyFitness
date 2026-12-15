@@ -17,6 +17,7 @@ SparkyFitness supports integration with the following health and fitness data pr
 - Oura Ring
 - Withings
 - Polar Flow (partially tested)
+- [Dexcom](/features/settings/dexcom)
 - [Hevy](/features/settings/hevy)
 - [Liftosaur](/features/settings/liftosaur)
 - [Intervals.icu](/features/settings/intervals)

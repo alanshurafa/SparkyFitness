@@ -21,6 +21,14 @@ export const linkOuraAccount = async (
     body: data,
   });
 };
+export const linkDexcomAccount = async (
+  data: IntegrationPayload
+): Promise<void> => {
+  return apiCall('/integrations/dexcom/callback', {
+    method: 'POST',
+    body: data,
+  });
+};
 export const linkWithingsAccount = async (
   data: IntegrationPayload
 ): Promise<void> => {

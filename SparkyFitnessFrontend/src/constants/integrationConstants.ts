@@ -2,6 +2,7 @@ export const MANUAL_SYNC_PROVIDERS = [
   'strava',
   'fitbit',
   'oura',
+  'dexcom',
   'polar',
   'coros_mcp',
   'withings',

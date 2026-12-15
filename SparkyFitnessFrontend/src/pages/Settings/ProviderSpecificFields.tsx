@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select';
 import { Clipboard } from 'lucide-react';
 import { useTranslation, Trans } from 'react-i18next';
+import { DexcomRegionField } from './DexcomRegionField';
 import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { RoutingProviderFields } from './RoutingProviderFields';
 import { ZeppBridgeFields } from './ZeppBridgeFields';
@@ -51,6 +52,10 @@ const OAUTH_PROVIDER_DASHBOARDS: Record<
     labelKey: `${OAUTH_DASHBOARD_LABELS}.polar`,
     url: 'https://admin.polaraccesslink.com',
   },
+  dexcom: {
+    labelKey: `${OAUTH_DASHBOARD_LABELS}.dexcom`,
+    url: 'https://developer.dexcom.com',
+  },
 };
 
 interface ProviderSpecificFieldsProps {
@@ -80,6 +85,7 @@ export const ProviderSpecificFields = ({
     'withings',
     'fitbit',
     'oura',
+    'dexcom',
     'googlehealth',
     'strava',
     'polar',
@@ -98,6 +104,7 @@ export const ProviderSpecificFields = ({
       'withings',
       'fitbit',
       'oura',
+      'dexcom',
       'googlehealth',
       'strava',
       'polar',
@@ -137,6 +144,16 @@ export const ProviderSpecificFields = ({
 
   return (
     <>
+      {provider.provider_type === 'dexcom' && (
+        <DexcomRegionField
+          idPrefix="new"
+          region={provider.base_url}
+          onRegionChange={(region) =>
+            setProvider((prev) => ({ ...prev, base_url: region }))
+          }
+        />
+      )}
+
       {needsBaseUrl && (
         <div>
           <Label htmlFor="new_base_url">
@@ -220,6 +237,7 @@ export const ProviderSpecificFields = ({
               'withings',
               'fitbit',
               'oura',
+              'dexcom',
               'googlehealth',
               'strava',
               'polar',
@@ -262,6 +280,7 @@ export const ProviderSpecificFields = ({
               'withings',
               'fitbit',
               'oura',
+              'dexcom',
               'googlehealth',
               'strava',
               'polar',
@@ -594,9 +613,14 @@ export const ProviderSpecificFields = ({
         </>
       )}
 
-      {['withings', 'fitbit', 'oura', 'googlehealth', 'polar'].includes(
-        provider.provider_type || ''
-      ) && (
+      {[
+        'withings',
+        'fitbit',
+        'oura',
+        'dexcom',
+        'googlehealth',
+        'polar',
+      ].includes(provider.provider_type || '') && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
             i18nKey="settings.providerSpecificFields.thisIntegrationUsesOAuth2You2"

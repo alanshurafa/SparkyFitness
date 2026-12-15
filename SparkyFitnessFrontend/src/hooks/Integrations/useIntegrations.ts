@@ -1,6 +1,7 @@
 import {
   linkFitbitAccount,
   linkOuraAccount,
+  linkDexcomAccount,
   linkGoogleHealthAccount,
   linkPolarFlowAccount,
   linkCorosAccount,
@@ -36,6 +37,9 @@ import {
   handleConnectOura,
   handleDisconnectOura,
   handleManualSyncOura,
+  handleConnectDexcom,
+  handleDisconnectDexcom,
+  handleManualSyncDexcom,
   handleConnectPolar,
   handleDisconnectPolar,
   handleManualSyncPolar,
@@ -98,6 +102,26 @@ export const useLinkOuraMutation = () => {
       successMessage: t(
         'integrations.ouraLinkSuccess',
         'Oura account successfully linked!'
+      ),
+    },
+  });
+};
+
+export const useLinkDexcomMutation = () => {
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: linkDexcomAccount,
+    onSuccess: invalidate,
+    meta: {
+      errorMessage: t(
+        'integrations.dexcomLinkError',
+        'Failed to link Dexcom account.'
+      ),
+      successMessage: t(
+        'integrations.dexcomLinkSuccess',
+        'Dexcom account successfully linked!'
       ),
     },
   });
@@ -654,6 +678,30 @@ export const useManualSyncOuraMutation = () => {
   return useMutation({
     mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
       handleManualSyncOura(startDate, endDate, mock),
+    onSuccess: () => {
+      invalidateSyncData();
+    },
+  });
+};
+
+export const useConnectDexcomMutation = () => {
+  return useMutation({
+    mutationFn: handleConnectDexcom,
+  });
+};
+
+export const useDisconnectDexcomMutation = () => {
+  return useMutation({
+    mutationFn: handleDisconnectDexcom,
+  });
+};
+
+export const useManualSyncDexcomMutation = () => {
+  const invalidateSyncData = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
+      handleManualSyncDexcom(startDate, endDate, mock),
     onSuccess: () => {
       invalidateSyncData();
     },
