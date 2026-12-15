@@ -21,6 +21,7 @@ import {
   type SeriesPoint,
   glucoseKetoneIndex,
   rowsToPoints,
+  timeToDay,
 } from './personalSeries';
 import {
   CALCULATED_SOURCE,
@@ -34,7 +35,10 @@ import {
 
 export type CheckInRow = { entry_date: string } & Partial<
   Record<CheckInField, string | number | null>
->;
+> & {
+    /** The source of each value, by field; a field left out is unknown. */
+    sources?: Record<string, string> | null;
+  };
 
 export interface CategoryData {
   name: string;
@@ -148,20 +152,27 @@ export const buildPersonalCharts = (
       }));
       const fromCheckIn = () => CHECKIN_SOURCE;
       const others = [...(source.names ?? []), ...(source.shared ?? [])];
-      if (source.field === 'weight') {
-        return mergedPoints(
-          rowsToPoints(rows, (value) => weight.fromKg(value), fromCheckIn),
-          others,
-          'weight'
-        );
-      }
+      const isWeight = source.field === 'weight';
       // A zero step count is a day the tracker was not worn, not a reading.
-      return mergedPoints(
-        rowsToPoints(rows, undefined, fromCheckIn).filter(
-          (point) => source.field !== 'steps' || point.v > 0
-        ),
-        others,
-        'none'
+      const own = rowsToPoints(
+        rows,
+        isWeight ? (value) => weight.fromKg(value) : undefined,
+        fromCheckIn
+      ).filter((point) => source.field !== 'steps' || point.v > 0);
+      const synced = new Map<string, string>();
+      for (const row of checkIns) {
+        const name = sourceName(row.sources?.[source.field]);
+        if (name && !GENERIC_SOURCES.has(name)) {
+          synced.set(row.entry_date.slice(0, 10), name);
+        }
+      }
+      // Named only after repeats are dropped, which a check-in gives way in.
+      return mergedPoints(own, others, isWeight ? 'weight' : 'none').map(
+        (point) => {
+          const name =
+            point.s === CHECKIN_SOURCE && synced.get(timeToDay(point.t));
+          return name ? { ...point, s: name } : point;
+        }
       );
     }
     if (source.kind === 'gki') {
