@@ -84,7 +84,7 @@ export const SparkTile = ({
       onClick={onSelect}
       className="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.07]"
     >
-      <span className="w-full truncate text-xs font-medium text-slate-400">
+      <span className="line-clamp-2 w-full text-xs font-medium text-slate-400">
         {title}
       </span>
       <span className="mt-1 text-2xl font-semibold leading-8 text-slate-50">

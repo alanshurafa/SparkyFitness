@@ -286,7 +286,7 @@ export const ProgressCard = ({
               })}
             </button>
           ))}
-          <p className="basis-full text-xs text-slate-500">
+          <p className="basis-full text-xs text-slate-400">
             {t(
               'personalReports.log.weightNote',
               'A weight logged here becomes the check-in weight for that day, replacing one already there.'

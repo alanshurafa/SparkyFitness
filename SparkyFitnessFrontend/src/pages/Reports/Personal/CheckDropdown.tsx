@@ -109,7 +109,7 @@ export const CheckDropdown = ({
       </button>
 
       {open && (
-        <div className="absolute left-0 z-40 mt-2 flex max-h-[min(70vh,30rem)] w-[min(calc(100vw-2.5rem),22rem)] flex-col rounded-2xl border border-white/10 bg-[#0b1220] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.9)]">
+        <div className="absolute left-0 z-40 mt-2 flex max-h-[min(70vh,30rem)] w-[min(calc(100vw-3.5rem),22rem)] flex-col rounded-2xl border border-white/10 bg-[#0b1220] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.9)]">
           <div className="space-y-2 border-b border-white/10 p-3">
             {total >= SEARCH_FROM && (
               <input
@@ -117,7 +117,7 @@ export const CheckDropdown = ({
                 value={query}
                 placeholder={labels.search}
                 aria-label={labels.search}
-                className="h-8 w-full rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
+                className="h-8 w-full rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs text-slate-100 placeholder:text-slate-400 focus:border-sky-400/60 focus:outline-none"
                 onChange={(event) => setQuery(event.target.value)}
               />
             )}
@@ -154,7 +154,7 @@ export const CheckDropdown = ({
               const ids = group.items.map((item) => item.id);
               const on = ids.filter((id) => checked.has(id)).length;
               return (
-                <fieldset key={group.id} className="mt-2 first:mt-0">
+                <fieldset key={group.id} className="mt-2 min-w-0 first:mt-0">
                   <legend className="flex w-full items-center gap-2 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                     {onSetMany ? (
                       <label className="flex cursor-pointer items-center gap-2">
@@ -176,7 +176,7 @@ export const CheckDropdown = ({
                     ) : (
                       group.label
                     )}
-                    <span className="font-normal normal-case tracking-normal text-slate-500">
+                    <span className="font-normal normal-case tracking-normal text-slate-400">
                       {on}/{ids.length}
                     </span>
                   </legend>
@@ -202,7 +202,7 @@ export const CheckDropdown = ({
                           {item.label}
                         </span>
                         {item.detail && (
-                          <span className="shrink-0 text-xs tabular-nums text-slate-500">
+                          <span className="shrink-0 text-xs tabular-nums text-slate-400">
                             {item.detail}
                           </span>
                         )}

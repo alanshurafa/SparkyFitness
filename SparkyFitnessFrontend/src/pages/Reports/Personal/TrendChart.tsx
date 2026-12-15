@@ -20,6 +20,7 @@ import {
   rollingMeanRuns,
   runsNear,
   smoothingDays,
+  timeTickLimit,
   timeTicks,
   valueDomain,
   zoneFor,
@@ -214,7 +215,7 @@ export const TrendChart = ({
   const clampY = (v: number) => Math.min(baseline, Math.max(margin.top, y(v)));
 
   const yTicks = niceTicks(model.low, model.high, plotHeight < 232 ? 4 : 5);
-  const xTicks = timeTicks(start, end, Math.max(2, Math.floor(plotWidth / 90)));
+  const xTicks = timeTicks(start, end, timeTickLimit(plotWidth));
   const tickDecimals = yTicks.some((tick) => !Number.isInteger(tick))
     ? Math.max(1, decimals)
     : 0;

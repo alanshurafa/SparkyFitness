@@ -1,4 +1,4 @@
-import type { BuiltChart } from './PersonalChartCard';
+import type { BuiltChart, LeftOutResults } from './PersonalChartCard';
 import {
   type CategoryMeta,
   type PlanConversion,
@@ -15,11 +15,13 @@ import {
   personalCategoryNames,
 } from './personalChartConfig';
 import type { ChartEvent } from './personalEvents';
+import type { LabMatches } from './personalLabs';
 import {
   type RawMeasurementRow,
   type SeriesPoint,
   glucoseKetoneIndex,
   rowsToPoints,
+  timeToDay,
 } from './personalSeries';
 import {
   CALCULATED_SOURCE,
@@ -33,7 +35,10 @@ import {
 
 export type CheckInRow = { entry_date: string } & Partial<
   Record<CheckInField, string | number | null>
->;
+> & {
+    /** The source of each value, by field; a field left out is unknown. */
+    sources?: Record<string, string> | null;
+  };
 
 export interface CategoryData {
   name: string;
@@ -65,8 +70,8 @@ export const buildPersonalCharts = (
   checkIns: CheckInRow[],
   categories: ReadonlyMap<string, CategoryData>,
   weight: WeightDisplay,
-  /** Categories whose readings another chart shows; they are left out here. */
-  omitted: ReadonlySet<string> = new Set()
+  /** Lab results to add to a category, and categories to leave out. */
+  { omitted, added }: Pick<LabMatches, 'omitted' | 'added'>
 ): BuiltChart[] => {
   const categoryPoints = (
     name: string,
@@ -93,11 +98,32 @@ export const buildPersonalCharts = (
     const inMmol =
       conversion === 'glucose' &&
       (category.unit ?? '').toLowerCase().includes('mmol');
-    return rowsToPoints(
-      category.rows,
-      inMmol ? (value) => value * GLUCOSE_MMOL_TO_MGDL : undefined,
-      sourceOf
-    );
+    const convert = inMmol
+      ? (value: number) => value * GLUCOSE_MMOL_TO_MGDL
+      : undefined;
+    const own = rowsToPoints(category.rows, convert, sourceOf);
+    const fromLabs = added.get(name)?.points ?? [];
+    if (fromLabs.length === 0) return own;
+    return [
+      ...own,
+      ...fromLabs.map((point) =>
+        convert ? { ...point, v: convert(point.v) } : point
+      ),
+    ].sort((a, b) => a.t - b.t);
+  };
+
+  /** Lab results in another unit that a hand-built chart cannot draw. */
+  const leftOutOf = (names: string[]): LeftOutResults | undefined => {
+    const all = names.flatMap((name) => added.get(name)?.leftOut ?? []);
+    if (all.length === 0) return undefined;
+    return {
+      count: all.reduce((sum, item) => sum + item.count, 0),
+      units: [...new Set(all.flatMap((item) => item.units))],
+      newest: all
+        .flatMap((item) => item.newest ?? [])
+        .sort()
+        .at(-1),
+    };
   };
 
   /** Categories holding one measure, as one series without repeats. */
@@ -126,20 +152,27 @@ export const buildPersonalCharts = (
       }));
       const fromCheckIn = () => CHECKIN_SOURCE;
       const others = [...(source.names ?? []), ...(source.shared ?? [])];
-      if (source.field === 'weight') {
-        return mergedPoints(
-          rowsToPoints(rows, (value) => weight.fromKg(value), fromCheckIn),
-          others,
-          'weight'
-        );
-      }
+      const isWeight = source.field === 'weight';
       // A zero step count is a day the tracker was not worn, not a reading.
-      return mergedPoints(
-        rowsToPoints(rows, undefined, fromCheckIn).filter(
-          (point) => source.field !== 'steps' || point.v > 0
-        ),
-        others,
-        'none'
+      const own = rowsToPoints(
+        rows,
+        isWeight ? (value) => weight.fromKg(value) : undefined,
+        fromCheckIn
+      ).filter((point) => source.field !== 'steps' || point.v > 0);
+      const synced = new Map<string, string>();
+      for (const row of checkIns) {
+        const name = sourceName(row.sources?.[source.field]);
+        if (name && !GENERIC_SOURCES.has(name)) {
+          synced.set(row.entry_date.slice(0, 10), name);
+        }
+      }
+      // Named only after repeats are dropped, which a check-in gives way in.
+      return mergedPoints(own, others, isWeight ? 'weight' : 'none').map(
+        (point) => {
+          const name =
+            point.s === CHECKIN_SOURCE && synced.get(timeToDay(point.t));
+          return name ? { ...point, s: name } : point;
+        }
       );
     }
     if (source.kind === 'gki') {
@@ -173,6 +206,11 @@ export const buildPersonalCharts = (
       decimals: definition.decimals,
       refLines: definition.refLines,
       zones: definition.zones,
+      leftOut: leftOutOf(
+        definition.series.flatMap(({ source }) =>
+          source.kind === 'category' ? source.names : []
+        )
+      ),
       series: definition.series
         .map((series) => ({
           id: series.id,

@@ -10,6 +10,7 @@ import {
   type ChartZones,
   type RangeSelection,
   ZONE_COLORS,
+  dayToTime,
   formatDay,
   formatValue,
   pointsInRange,
@@ -27,6 +28,14 @@ import {
 } from './personalSources';
 import { useNearViewport } from './useNearViewport';
 
+/** Results a chart cannot draw because they are in another unit. */
+export interface LeftOutResults {
+  count: number;
+  units: string[];
+  /** The day of the newest one, when it is newer than all that are drawn. */
+  newest?: string;
+}
+
 export interface BuiltChart {
   id: string;
   group: ChartGroupId;
@@ -43,6 +52,9 @@ export interface BuiltChart {
   events?: readonly ChartEvent[];
   /** A goal for the chart's one series, in the chart's unit. */
   goal?: number;
+  /** Another chart already shows these readings, so it starts unticked. */
+  optional?: boolean;
+  leftOut?: LeftOutResults;
 }
 
 interface PersonalChartCardProps {
@@ -66,11 +78,13 @@ const BODY_ESTIMATE = 480;
 const Tile = ({
   label,
   value,
+  unit,
   detail,
   color,
 }: {
   label: string;
   value: string;
+  unit?: string;
   detail?: string;
   color?: string;
 }) => (
@@ -84,10 +98,16 @@ const Tile = ({
       )}
       <span className="truncate">{label}</span>
     </div>
-    <div className="truncate text-xl font-semibold leading-7 text-slate-50">
+    <div className="text-xl font-semibold leading-7 text-slate-50 [overflow-wrap:anywhere]">
       {value}
+      {unit && (
+        <>
+          {' '}
+          <span className="text-sm font-normal text-slate-400">{unit}</span>
+        </>
+      )}
     </div>
-    {detail && <div className="truncate text-xs text-slate-400">{detail}</div>}
+    {detail && <div className="text-xs text-slate-400">{detail}</div>}
   </div>
 );
 
@@ -279,7 +299,8 @@ export const PersonalChartCard = ({
         <>
           <Tile
             label={t('personalReports.latest', 'Latest')}
-            value={`${value(stats.latest.v)} ${chart.unit}`}
+            value={value(stats.latest.v)}
+            unit={chart.unit}
             detail={
               zone
                 ? `${zone.label} · ${formatDay(stats.latest.t)}`
@@ -289,15 +310,21 @@ export const PersonalChartCard = ({
           />
           <Tile
             label={t('personalReports.change', 'Change in range')}
-            value={`${sign}${value(Math.abs(change))} ${chart.unit}`}
-            detail={t('personalReports.since', {
-              defaultValue: 'since {{date}}',
-              date: formatDay(stats.first.t),
-            })}
+            {...(stats.count > 1
+              ? {
+                  value: `${sign}${value(Math.abs(change))}`,
+                  unit: chart.unit,
+                  detail: t('personalReports.since', {
+                    defaultValue: 'since {{date}}',
+                    date: formatDay(stats.first.t),
+                  }),
+                }
+              : { value: '—' })}
           />
           <Tile
             label={t('personalReports.average', 'Average')}
-            value={`${value(stats.mean)} ${chart.unit}`}
+            value={value(stats.mean)}
+            unit={chart.unit}
             detail={t('personalReports.readings', {
               defaultValue: '{{count}} readings',
               defaultValue_one: '{{count}} reading',
@@ -319,7 +346,8 @@ export const PersonalChartCard = ({
           key={series.id}
           label={series.label}
           color={series.color}
-          value={stats ? `${value(stats.latest.v)} ${chart.unit}` : '—'}
+          value={stats ? value(stats.latest.v) : '—'}
+          unit={stats ? chart.unit : undefined}
           detail={
             stats
               ? t('personalReports.seriesDetail', {
@@ -365,6 +393,25 @@ export const PersonalChartCard = ({
                 `personalReports.charts.${chart.id}.description`,
                 chart.description
               )}
+            </p>
+          )}
+          {chart.leftOut && (
+            <p className="mt-1 text-xs text-slate-400">
+              {t('personalReports.leftOut', {
+                defaultValue:
+                  '{{count}} results in another unit ({{units}}) are not drawn.',
+                defaultValue_one:
+                  '{{count}} result in another unit ({{units}}) is not drawn.',
+                count: chart.leftOut.count,
+                units:
+                  chart.leftOut.units.join(', ') ||
+                  t('personalReports.noUnit', 'none given'),
+              })}
+              {chart.leftOut.newest &&
+                ` ${t('personalReports.leftOutNewest', {
+                  defaultValue: 'The newest result, {{date}}, is one of them.',
+                  date: formatDay(dayToTime(chart.leftOut.newest, 12)),
+                })}`}
             </p>
           )}
         </div>

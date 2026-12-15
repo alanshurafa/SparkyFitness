@@ -15,7 +15,7 @@ interface RangeControlProps {
 }
 
 const chipClass = (active: boolean): string =>
-  `h-7 rounded-full px-2 text-xs sm:px-2.5 font-semibold transition-colors ${
+  `h-7 rounded-full px-1.5 text-xs sm:px-2.5 font-semibold transition-colors ${
     active
       ? 'bg-white text-slate-900'
       : 'text-slate-400 hover:bg-white/10 hover:text-white'

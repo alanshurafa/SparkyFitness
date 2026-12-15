@@ -6,7 +6,7 @@
  */
 import type { SeriesPoint } from './personalSeries';
 
-/** Check-in rows carry no source of their own. */
+/** A check-in value saved by hand, or whose source is unknown. */
 export const CHECKIN_SOURCE = 'Sparky check-in';
 export const CALCULATED_SOURCE = 'Calculated';
 export const UNKNOWN_SOURCE = 'Source not recorded';

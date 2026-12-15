@@ -36,13 +36,15 @@ const MeasurementSourcePriorityCard = () => {
   const ranked = data.source_priority.length > 0;
   // Ranked sources first, then the ones seen since, which rank below them. One
   // row per source, however its tag is spelled.
-  const sources = [
-    ...new Map(
-      [...data.source_priority, ...data.available_sources]
-        .reverse()
-        .map((source) => [measurementSourceKey(source), source])
-    ).values(),
-  ].reverse();
+  const seen = new Set<string>();
+  const sources = [...data.source_priority, ...data.available_sources].filter(
+    (source) => {
+      const key = measurementSourceKey(source);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }
+  );
 
   if (sources.length < 2 && !ranked) return null;
 
