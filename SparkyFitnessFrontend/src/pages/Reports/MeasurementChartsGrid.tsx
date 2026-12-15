@@ -779,13 +779,20 @@ export function useMeasurementChartWidgets({
                           const source = readingSourceName(
                             payload?.[0]?.payload?.sources?.[metric.dataKey]
                           );
-                          return source
-                            ? `${date} · ${t(
-                                'reports.sourceMarkers.tooltip',
-                                'Source: {{source}}',
-                                { source }
-                              )}`
-                            : date;
+                          return (
+                            <>
+                              {date}
+                              {source && (
+                                <span className="block text-sm">
+                                  {t(
+                                    'reports.sourceMarkers.tooltip',
+                                    'Source: {{source}}',
+                                    { source }
+                                  )}
+                                </span>
+                              )}
+                            </>
+                          );
                         }}
                         formatter={(
                           _value: unknown,
@@ -810,6 +817,8 @@ export function useMeasurementChartWidgets({
                         }}
                         contentStyle={{
                           backgroundColor: 'hsl(var(--background))',
+                          maxWidth: '13rem',
+                          whiteSpace: 'normal',
                         }}
                       />
                       <Line
