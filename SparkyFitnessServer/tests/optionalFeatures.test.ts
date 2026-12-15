@@ -30,12 +30,13 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, then medications, lab results, immunizations, blood pressure, oral care, fasting, mindfulness and AI coaches, chosen per app', () => {
+  it('lists cycle, stored in cycle_settings, then medications, lab results, immunizations, visits, blood pressure, oral care, fasting, mindfulness and AI coaches, chosen per app', () => {
     expect(FEATURE_KEYS).toEqual([
       'cycle',
       'medications',
       'labResults',
       'immunizations',
+      'visits',
       'bloodPressure',
       'oralCare',
       'fasting',

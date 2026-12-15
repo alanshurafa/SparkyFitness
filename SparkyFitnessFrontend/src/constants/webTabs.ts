@@ -7,6 +7,7 @@ import {
   Dumbbell,
   FlaskConical,
   Pill,
+  Stethoscope,
   Syringe,
   Target,
   Trophy,
@@ -51,6 +52,7 @@ const MODULE_TABS: readonly ModuleTabDefinition[] = [
     inPlusMenu: true,
     feature: 'immunizations',
   },
+  { id: 'visits', path: '/visits', inPlusMenu: true, feature: 'visits' },
   { id: 'reports', path: '/reports', inPlusMenu: false },
   { id: 'foods', path: '/foods', inPlusMenu: true },
   { id: 'exercises', path: '/exercises', inPlusMenu: true },
@@ -63,6 +65,7 @@ const TAB_ICONS: Record<WebHideableTabId, LucideIcon> = {
   medications: Pill,
   labs: FlaskConical,
   immunizations: Syringe,
+  visits: Stethoscope,
   reports: BarChart3,
   foods: Utensils,
   exercises: Dumbbell,
@@ -82,6 +85,8 @@ export function webTabLabel(t: TFunction, id: WebHideableTabId): string {
       return t('nav.labs', 'Lab results');
     case 'immunizations':
       return t('nav.immunizations', 'Immunizations');
+    case 'visits':
+      return t('nav.visits', 'Visits');
     case 'reports':
       return t('nav.reports', 'Reports');
     case 'foods':
@@ -111,6 +116,8 @@ export function choiceFeatureLabel(
       return webTabLabel(t, 'labs');
     case 'immunizations':
       return webTabLabel(t, 'immunizations');
+    case 'visits':
+      return webTabLabel(t, 'visits');
     case 'bloodPressure':
       return t('checkIn.tabs.bloodPressure', 'Blood pressure');
     case 'oralCare':

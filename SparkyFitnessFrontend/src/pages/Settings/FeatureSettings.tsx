@@ -150,10 +150,15 @@ function ChoiceFeatureRow({
           </Label>
           <p className="text-sm text-muted-foreground">{description}</p>
           <p className="text-xs text-muted-foreground">
-            {t(
-              'settings.features.webOnly',
-              'Only this website. The mobile app has its own switch.'
-            )}
+            {isFeatureOffered(feature, 'mobile')
+              ? t(
+                  'settings.features.webOnly',
+                  'Only this website. The mobile app has its own switch.'
+                )
+              : t(
+                  'settings.features.notInApp',
+                  'Only this website. The mobile app does not have it yet.'
+                )}
           </p>
           {choice.state === 'serverTooOld' && (
             <p className="text-xs text-muted-foreground">
@@ -225,6 +230,21 @@ function ImmunizationsFeatureRow() {
       description={t(
         'settings.features.immunizations.description',
         'Keep a record of the vaccines you have had, with dose, lot and next-due date.'
+      )}
+    />
+  );
+}
+
+function VisitsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="visits"
+      icon={webTabIcon('visits')}
+      label={choiceFeatureLabel(t, 'visits')}
+      description={t(
+        'settings.features.visits.description',
+        'Keep a list of your past and upcoming doctor visits.'
       )}
     />
   );
@@ -317,6 +337,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <LabResultsFeatureRow />;
     case 'immunizations':
       return <ImmunizationsFeatureRow />;
+    case 'visits':
+      return <VisitsFeatureRow />;
     case 'bloodPressure':
       return <BloodPressureFeatureRow />;
     case 'oralCare':

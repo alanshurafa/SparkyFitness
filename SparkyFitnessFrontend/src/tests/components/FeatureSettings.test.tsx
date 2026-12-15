@@ -136,7 +136,7 @@ describe('FeatureSettings', () => {
     // One line per feature switched on this website only.
     expect(
       screen.getAllByText(
-        'Only this website. The mobile app has its own switch.'
+        /^Only this website\. The mobile app (has its own switch|does not have it yet)\.$/
       )
     ).toHaveLength(CHOICE_FEATURE_COUNT);
     expect(

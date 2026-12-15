@@ -85,6 +85,12 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['web', 'mobile'],
   },
+  visits: {
+    group: 'health',
+    defaultEnabled: true,
+    storage: 'choices',
+    platforms: ['web'],
+  },
   bloodPressure: {
     group: 'health',
     defaultEnabled: true,
