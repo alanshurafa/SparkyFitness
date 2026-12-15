@@ -47,7 +47,7 @@ Three checklists sit beside it:
 | Bump photos | One photo per week, which you can browse and delete |
 | Weight and blood pressure | Weight against the pregnancy range for one or two babies, and systolic and diastolic readings |
 | Prenatal vitamins | One tap each for the prenatal and iron |
-| Appointments | Check-ups, scans and ultrasounds |
+| Appointments | Check-ups, scans and ultrasounds. The **Visits** tab lists them too |
 
 The prenatal vitamin buttons show while **Medications** is on in **Settings → Features**.
 

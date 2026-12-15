@@ -363,6 +363,9 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <LabResultsFeatureRows />;
     case 'immunizations':
       return <ImmunizationsFeatureRows />;
+    case 'visits':
+      // Website only (`platforms` in the registry), so never listed here.
+      return <></>;
     case 'bloodPressure':
       return <BloodPressureFeatureRows />;
     case 'oralCare':

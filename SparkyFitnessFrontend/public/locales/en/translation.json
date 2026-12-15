@@ -1178,6 +1178,7 @@
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Lab results",
     "immunizations": "Immunizations",
+    "visits": "Visits",
     "challenges": "Challenges"
   },
   "nutrition": {
@@ -3791,6 +3792,7 @@
       "footnote": "Turning a feature off only hides it: nothing is deleted, and syncs and imports keep running.",
       "open": "Open Features",
       "webOnly": "Only this website. The mobile app has its own switch.",
+      "notInApp": "Only this website. The mobile app does not have it yet.",
       "serverTooOld": "Update your SparkyFitness server to change this.",
       "off": {
         "title": "{{name}} is turned off",
@@ -3817,6 +3819,9 @@
       },
       "immunizations": {
         "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
+      },
+      "visits": {
+        "description": "Keep a list of your past and upcoming doctor visits."
       },
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
@@ -11849,6 +11854,41 @@
       "overdue": "Overdue"
     },
     "vaccine": "Vaccine"
+  },
+  "visits": {
+    "add": "Add visit",
+    "allTypes": "All types",
+    "count_one": "{{count}} visit",
+    "count_other": "{{count}} visits",
+    "date": "Date and time",
+    "dateRequired": "Enter the date and time of the visit.",
+    "deleteFailed": "Could not delete the visit",
+    "deleteMessage": "Delete this visit? This cannot be undone.",
+    "deleteTitle": "Delete visit",
+    "edit": "Edit visit",
+    "empty": "No visits yet. Add your past and upcoming doctor visits to keep them in one place.",
+    "filterType": "Filter by type",
+    "loadFailed": "Could not load your visits.",
+    "noMatches": "No visits match your search.",
+    "notes": "Notes",
+    "notesPlaceholder": "Add a note (optional)",
+    "ownerOnly": "Only the account owner can see and change visits.",
+    "place": "Place",
+    "saveFailed": "Could not save the visit",
+    "search": "Search title or place",
+    "showMore": "Show more",
+    "title": "Title",
+    "type": "Type",
+    "types": {
+      "bloodwork": "Blood test",
+      "checkup": "Checkup",
+      "class": "Class",
+      "glucose_test": "Glucose test",
+      "other": "Other",
+      "specialist": "Specialist",
+      "ultrasound": "Ultrasound / scan"
+    },
+    "upcoming": "Upcoming"
   },
   "labs": {
     "add": "Add lab result",

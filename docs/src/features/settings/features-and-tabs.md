@@ -18,6 +18,7 @@ Its tab and its cards then leave the app on this website, and the row says the f
 | Medications | The tab, the medication report and the reminders |
 | Lab results | The tab and the Add menu |
 | Immunizations | The tab |
+| Visits | The tab. Website only |
 | Blood pressure | The Check-In tab |
 | Oral care | The Check-In tab and the brushing reminders |
 | Fasting | The fasting card. The tab keeps mood |

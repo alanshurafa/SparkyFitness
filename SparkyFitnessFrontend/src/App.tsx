@@ -72,6 +72,7 @@ const Labs = lazyWithChunkRecovery(() => import('./pages/Labs/Labs'));
 const Immunizations = lazyWithChunkRecovery(
   () => import('./pages/Immunizations/Immunizations')
 );
+const Visits = lazyWithChunkRecovery(() => import('./pages/Visits/Visits'));
 const Challenges = lazyWithChunkRecovery(
   () => import('./pages/Challenges/Challenges')
 );
@@ -499,6 +500,15 @@ const router = createBrowserRouter([
             element: (
               <FeatureRoute feature="immunizations">
                 <Immunizations />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'visits',
+            element: (
+              <FeatureRoute feature="visits">
+                <Visits />
               </FeatureRoute>
             ),
             ErrorBoundary: RouteErrorBoundary,

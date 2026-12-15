@@ -142,8 +142,25 @@ export const uploadPhoto = (
 export const deletePhoto = (id: string): Promise<void> =>
   apiCall(`/v2/pregnancy/photos/${id}`, { method: 'DELETE' });
 
-// Appointments
-export const listAppointments = (upcoming?: boolean): Promise<unknown[]> =>
+// Appointments: any health visit, with or without a pregnancy. The Visits page
+// and the Cycle hub's Care tab both read them.
+export interface HealthAppointment {
+  id: string;
+  scheduled_at: string;
+  /** One of APPOINTMENT_TYPES, or any text an import stored. */
+  appointment_type: string;
+  title: string | null;
+  location: string | null;
+  notes: string | null;
+}
+
+/** A change to one appointment. The server keeps the stored text for null and
+ * for a missing field; an empty string clears it. */
+export type HealthAppointmentBody = Partial<Omit<HealthAppointment, 'id'>>;
+
+export const listAppointments = (
+  upcoming?: boolean
+): Promise<HealthAppointment[]> =>
   apiCall('/v2/pregnancy/appointments', {
     method: 'GET',
     params: { upcoming: upcoming ? 'true' : undefined },
@@ -153,6 +170,12 @@ export const createAppointment = (
   body: Record<string, unknown>
 ): Promise<unknown> =>
   apiCall('/v2/pregnancy/appointments', { method: 'POST', body });
+
+export const updateAppointment = (
+  id: string,
+  body: HealthAppointmentBody
+): Promise<unknown> =>
+  apiCall(`/v2/pregnancy/appointments/${id}`, { method: 'PUT', body });
 
 export const deleteAppointment = (id: string): Promise<void> =>
   apiCall(`/v2/pregnancy/appointments/${id}`, { method: 'DELETE' });
