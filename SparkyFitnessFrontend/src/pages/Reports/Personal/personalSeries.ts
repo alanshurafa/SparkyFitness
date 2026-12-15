@@ -384,6 +384,10 @@ const MONTHS = [
   'Dec',
 ];
 
+/** How many dates fit under a chart this wide; a phone packs them closer. */
+export const timeTickLimit = (plotWidth: number): number =>
+  Math.max(2, Math.floor(plotWidth / (plotWidth < 480 ? 50 : 90)));
+
 /** Calendar-aligned ticks: days for short spans, then months, then years. */
 export const timeTicks = (
   start: number,

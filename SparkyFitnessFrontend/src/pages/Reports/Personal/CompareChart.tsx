@@ -20,6 +20,7 @@ import {
   rollingMeanRuns,
   runsNear,
   smoothingDays,
+  timeTickLimit,
   timeTicks,
   valueDomain,
 } from './personalSeries';
@@ -182,7 +183,7 @@ export const CompareChart = ({
   const x = (t: number) => margin.left + ((t - start) / model.span) * plotWidth;
   const laneTop = (index: number) =>
     margin.top + index * (laneHeight + laneGap) + laneHead;
-  const xTicks = timeTicks(start, end, Math.max(2, Math.floor(plotWidth / 90)));
+  const xTicks = timeTicks(start, end, timeTickLimit(plotWidth));
   const axisY = margin.top + bodyHeight;
 
   const laneY = (index: number) => {
