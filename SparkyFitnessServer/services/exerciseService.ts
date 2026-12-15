@@ -16,6 +16,11 @@ import { downloadImage } from '../utils/imageDownloader.js';
 import calorieCalculationService, {
   type PreparedCalorieEstimator,
 } from './CalorieCalculationService.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import fs from 'fs';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
 import { normalizeToStringArray } from '../utils/exerciseJsonFields.js';
@@ -530,6 +535,22 @@ async function createExerciseEntry(
           }
         );
       }
+    }
+    if (isUserInitiatedWebhookSource(newEntry?.source ?? entryData?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'exercise.logged',
+        {
+          id: newEntry?.id,
+          entry_date: newEntry?.entry_date ?? entryData?.entry_date,
+          exercise_name: newEntry?.exercise_name ?? entryData?.exercise_name,
+          duration_minutes:
+            newEntry?.duration_minutes ?? entryData?.duration_minutes,
+          calories_burned:
+            newEntry?.calories_burned ?? entryData?.calories_burned,
+        },
+        resolveWebhookInterface(newEntry?.source ?? entryData?.source)
+      );
     }
     return newEntry;
   } catch (error) {
@@ -1490,7 +1511,10 @@ async function addNutritionixExerciseToUserExercises(
 }
 async function addFreeExerciseDBExerciseToUserExercises(
   authenticatedUserId: string,
-  freeExerciseDBId: string
+  freeExerciseDBId: string,
+  // Called with the new exercise's id only when this call inserted it (not when
+  // an existing copy was returned), so a caller can undo just its own inserts.
+  onCreated?: (exerciseId: string) => void
 ) {
   const { default: freeExerciseDBService } =
     await import('../integrations/freeexercisedb/FreeExerciseDBService.js');
@@ -1599,6 +1623,7 @@ async function addFreeExerciseDBExerciseToUserExercises(
       shared_with_public: false, // Imported exercises are private by default
     };
     const newExercise = await exerciseDb.createExercise(exerciseData);
+    onCreated?.(newExercise.id);
     return newExercise;
   } catch (error) {
     log(

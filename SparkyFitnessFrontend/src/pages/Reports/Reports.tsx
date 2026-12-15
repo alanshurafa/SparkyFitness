@@ -51,6 +51,9 @@ import {
 } from '@/hooks/Reports/useReports';
 import { useFastingDataRange } from '@/hooks/Fasting/useFasting';
 import { useFirstMeasurementDay } from '@/hooks/CheckIn/useCheckIn';
+import { useMedicationMarks } from '@/hooks/Reports/useMedicationMarks';
+import { Checkbox } from '@/components/ui/checkbox';
+import type { Medication } from '@/types/medications';
 import {
   exportBodyMeasurements,
   exportCustomMeasurement,
@@ -66,6 +69,8 @@ import { PersonalReports } from '@/pages/Reports/Personal/PersonalReports';
 import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
 import { CustomReportWidget } from '@/pages/Reports/CustomReports/CustomReportWidget';
 import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
+
+const NO_MEDICATIONS: Medication[] = [];
 
 /**
  * Reports > Fasting with its own data, so the other reports never wait for it
@@ -227,6 +232,13 @@ const Reports = () => {
 
   const { data: goalData } = useDailyGoalsRange(startDate, endDate, true, true);
 
+  const medicationMarks = useMedicationMarks({
+    startDate,
+    endDate,
+    medications: reportsData?.medications ?? NO_MEDICATIONS,
+    active: activeTab === 'measurements',
+  });
+
   const measurementChartWidgets = useMeasurementChartWidgets({
     // Pass the raw (possibly undefined) value so the hook's stable
     // EMPTY_MEASUREMENTS fallback is used while loading. The destructured
@@ -240,6 +252,7 @@ const Reports = () => {
     endDate,
     customCategories,
     customMeasurementsData,
+    medicationMarks: medicationMarks.marks,
   });
 
   const legacyReportChartPref = nutrientDisplayPreferences.find(
@@ -394,6 +407,20 @@ const Reports = () => {
       case 'measurements':
         return (
           <div className="space-y-6">
+            {medicationMarks.available && (
+              <label className="flex w-fit items-center gap-2 text-sm">
+                <Checkbox
+                  checked={medicationMarks.shown}
+                  onCheckedChange={(checked) =>
+                    medicationMarks.setShown(checked === true)
+                  }
+                />
+                {t(
+                  'reports.medicationMarks.toggle',
+                  'Mark medication dose changes'
+                )}
+              </label>
+            )}
             <ChartErrorBoundary>
               <WidgetGrid
                 pageKey="reports-measurements"
