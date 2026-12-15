@@ -308,7 +308,7 @@ export const PersonalReportsView = ({
               })}
             </p>
             <h2 className="mt-1 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-              {t('personalReports.title', "Alan's Reports")}
+              {t('personalReports.title', "My Reports")}
             </h2>
             <p className="mt-2 max-w-xl text-sm text-slate-400">
               {t(

@@ -123,7 +123,7 @@ const ReportsControls = ({
     },
     {
       id: 'personal',
-      label: t('reports.personalTab', "Alan's Reports"),
+      label: t('reports.personalTab', "My Reports"),
       icon: LineChart,
     },
   ];

@@ -44,7 +44,7 @@ describe('ReportsControls', () => {
     expect(screen.getByTestId('date-range')).toBeInTheDocument();
     const tabs = screen.getAllByRole('button');
     expect(tabs[tabs.length - 2]).toHaveTextContent('Compare');
-    expect(tabs[tabs.length - 1]).toHaveTextContent("Alan's Reports");
+    expect(tabs[tabs.length - 1]).toHaveTextContent("My Reports");
 
     rerender(
       <ReportsControls
