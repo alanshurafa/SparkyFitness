@@ -461,7 +461,8 @@ async function processWithingsMeasures(
         userId,
         createdByUserId,
         entryDate,
-        measurementsToUpsert
+        measurementsToUpsert,
+        'Withings'
       );
       log(
         'info',
@@ -1046,7 +1047,8 @@ async function processWithingsActivity(
         createdByUserId,
         // @ts-expect-error TS(2339): Property 'steps' does not exist on type 'never'.
         activity.steps,
-        entryDate
+        entryDate,
+        'Withings'
       );
       log(
         'info',

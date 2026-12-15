@@ -1228,7 +1228,8 @@ async function upsertCheckInMeasurements(
       authenticatedUserId,
       actingUserId,
       entryDate,
-      measurements
+      measurements,
+      'manual'
     );
     if (result && isUserInitiatedWebhookSource(measurements?.source)) {
       emitWebhookEvent(
@@ -1333,7 +1334,8 @@ async function updateCheckInMeasurements(
         authenticatedUserId,
         actingUserId,
         entryDate,
-        updateData
+        updateData,
+        'manual'
       );
     if (!updatedMeasurement) {
       log(
