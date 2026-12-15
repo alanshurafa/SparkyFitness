@@ -11,7 +11,7 @@ import {
 import { PersonalReportsView } from './PersonalReportsView';
 import { buildPersonalCharts, decorateCharts } from './buildPersonalCharts';
 import { personalCategoryNames } from './personalChartConfig';
-import { buildLabCharts, labDoubles } from './personalLabs';
+import { buildLabCharts, matchLabCategories } from './personalLabs';
 
 /** The Reports > personal tab: loads full history and charts it. */
 export const PersonalReports = () => {
@@ -66,30 +66,27 @@ export const PersonalReports = () => {
 
   // Built once, when the last request lands: with one request per measurement,
   // rebuilding every chart as each arrives would stall the page.
-  const built = useMemo(
-    () =>
-      isLoading
-        ? []
-        : [
-            ...buildPersonalCharts(
-              checkIns,
-              categories,
-              {
-                unit: weightUnit,
-                fromKg: (value) => convertWeight(value, 'kg', weightUnit),
-              },
-              // A "(lab)" category the lab tables also hold is charted once,
-              // from the lab tables.
-              labDoubles(
-                categories.keys(),
-                labCharts.names,
-                personalCategoryNames()
-              )
-            ),
-            ...labCharts.charts,
-          ],
-    [isLoading, checkIns, categories, convertWeight, weightUnit, labCharts]
-  );
+  const built = useMemo(() => {
+    if (isLoading) return [];
+    // A "(lab)" category the lab tables also hold is charted once.
+    const matches = matchLabCategories(
+      categories,
+      labCharts,
+      new Set(personalCategoryNames())
+    );
+    return [
+      ...buildPersonalCharts(
+        checkIns,
+        categories,
+        {
+          unit: weightUnit,
+          fromKg: (value) => convertWeight(value, 'kg', weightUnit),
+        },
+        matches
+      ),
+      ...matches.charts,
+    ];
+  }, [isLoading, checkIns, categories, convertWeight, weightUnit, labCharts]);
 
   const charts = useMemo(
     () =>

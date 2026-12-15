@@ -35,6 +35,8 @@ interface StoredView {
   charts: Record<string, RangeSelection>;
   /** Charts the viewer has unticked. New measurements start out shown. */
   hidden: string[];
+  /** Optional charts the viewer has ticked. These start out unticked. */
+  shown: string[];
   /** Null until the viewer chooses, so the defaults follow the data. */
   compare: (string | null)[] | null;
   compareMode: CompareMode;
@@ -72,6 +74,7 @@ const loadView = (): StoredView => {
     all: DEFAULT_RANGE,
     charts: {},
     hidden: [],
+    shown: [],
     compare: null,
     compareMode: 'stacked',
     compareRange: null,
@@ -112,6 +115,7 @@ const loadView = (): StoredView => {
       all,
       charts,
       hidden: strings(stored['hidden']),
+      shown: strings(stored['shown']),
       compare,
       compareMode: stored['compareMode'] === 'indexed' ? 'indexed' : 'stacked',
       compareRange: isSelection(stored['compareRange'])
@@ -139,7 +143,7 @@ const SectionLabel = ({
   <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
     {children}
     {count !== undefined && (
-      <span className="ml-2 font-normal tracking-normal text-slate-500">
+      <span className="ml-2 font-normal tracking-normal text-slate-400">
         {count}
       </span>
     )}
@@ -180,7 +184,10 @@ export const PersonalReportsView = ({
     [charts]
   );
   const hidden = useMemo(() => new Set(view.hidden), [view.hidden]);
-  const visible = withData.filter((chart) => !hidden.has(chart.id));
+  const shown = useMemo(() => new Set(view.shown), [view.shown]);
+  const visible = withData.filter((chart) =>
+    chart.optional ? shown.has(chart.id) : !hidden.has(chart.id)
+  );
   const gauged = visible.filter((chart) => chart.featured && chart.zones);
   const plain = visible.filter((chart) => chart.featured && !chart.zones);
 
@@ -245,12 +252,18 @@ export const PersonalReportsView = ({
 
   const setHidden = (ids: string[], show: boolean) =>
     setView((current) => {
-      const next = new Set(current.hidden);
+      const hidden = new Set(current.hidden);
+      const shown = new Set(current.shown);
       for (const id of ids) {
-        if (show) next.delete(id);
-        else next.add(id);
+        if (show) {
+          hidden.delete(id);
+          shown.add(id);
+        } else {
+          hidden.add(id);
+          shown.delete(id);
+        }
       }
-      return { ...current, hidden: [...next] };
+      return { ...current, hidden: [...hidden], shown: [...shown] };
     });
 
   // The chart that carries the goal is the one progress is measured on.
@@ -308,7 +321,7 @@ export const PersonalReportsView = ({
               })}
             </p>
             <h2 className="mt-1 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-              {t('personalReports.title', "My Reports")}
+              {t('personalReports.title', 'My Reports')}
             </h2>
             <p className="mt-2 max-w-xl text-sm text-slate-400">
               {t(
@@ -565,7 +578,7 @@ export const PersonalReportsView = ({
                         <button
                           key={chart.id}
                           type="button"
-                          className="h-7 rounded-full border border-white/10 px-2.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                          className="min-h-7 rounded-2xl border border-white/10 px-2.5 py-1 text-left text-xs font-semibold text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
                           onClick={() =>
                             setView((current) => ({
                               ...current,
