@@ -352,7 +352,8 @@ async function processOuraDailyActivity(
         userId,
         createdByUserId,
         activity.steps,
-        entryDate
+        entryDate,
+        OURA_SOURCE
       );
       log(
         'info',
