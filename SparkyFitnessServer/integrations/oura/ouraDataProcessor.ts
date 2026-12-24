@@ -334,10 +334,16 @@ async function processOuraSleep(
   }
 }
 
+/**
+ * With `garminActive` the day's steps are left to the watch: a day keeps the
+ * highest total any source sent, so a ring that counted more would replace
+ * Garmin's total for good.
+ */
 async function processOuraDailyActivity(
   userId: string,
   createdByUserId: string,
-  activities: OuraDailyActivity[] = []
+  activities: OuraDailyActivity[] = [],
+  garminActive = false
 ) {
   if (!Array.isArray(activities) || activities.length === 0) {
     log('info', `No Oura daily activity data to process for user ${userId}.`);
@@ -347,7 +353,11 @@ async function processOuraDailyActivity(
   for (const activity of activities) {
     const entryDate = activity.day;
     if (!entryDate) continue;
-    if (activity.steps !== undefined && activity.steps !== null) {
+    if (
+      !garminActive &&
+      activity.steps !== undefined &&
+      activity.steps !== null
+    ) {
       await measurementRepository.upsertStepData(
         userId,
         createdByUserId,

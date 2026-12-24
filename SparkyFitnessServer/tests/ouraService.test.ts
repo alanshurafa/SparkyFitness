@@ -39,6 +39,9 @@ vi.mock('../integrations/oura/ouraDataProcessor.js', () => ({
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
+vi.mock('../utils/activeGarminProvider.js', () => ({
+  hasActiveGarminProvider: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../db/poolManager.js', () => ({
   getSystemClient: vi.fn().mockImplementation(async () => ({
     query: queryMock,

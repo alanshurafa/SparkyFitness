@@ -1426,9 +1426,12 @@ type SleepVitalColumn =
  * Only the source that recorded the newest reading is read: integrations
  * measure HRV differently (SDNN against RMSSD) and over different windows, so a
  * baseline mixed across sources would be compared with a number it cannot be
- * compared with. With `logScale` (HRV) the recent mean and the spread are taken
- * on ln(value), the scale HRV is judged on. The baseline stops before the recent
- * nights, so a bad week never drags its own yardstick down.
+ * compared with. When several sources recorded that night, the one the day's
+ * main sleep comes from is read, so a watch and a ring worn together do not
+ * take turns by which ended the night later. With `logScale` (HRV) the recent
+ * mean and the spread are taken on ln(value), the scale HRV is judged on. The
+ * baseline stops before the recent nights, so a bad week never drags its own
+ * yardstick down.
  */
 async function getSleepVital(
   client: Awaited<ReturnType<typeof getClient>>,
@@ -1452,8 +1455,20 @@ async function getSleepVital(
     source: string;
     value: string | number;
   }>;
-  const newest = rows[0];
+  const newestNights = rows.filter((row) => row.day === rows[0]!.day);
+  let newest = newestNights[0];
   if (!newest) return null;
+  if (newestNights.length > 1) {
+    const main = await client.query(
+      `SELECT source FROM sleep_entries
+       WHERE user_id = $1 AND entry_date = $2 AND ${column} > 0
+       ORDER BY ${MAIN_SLEEP_ORDER_SQL}
+       LIMIT 1`,
+      [userId, newest.day]
+    );
+    newest =
+      newestNights.find((row) => row.source === main.rows[0]?.source) ?? newest;
+  }
   const source = newest.source;
   const nights = rows
     .filter((row) => row.source === source)

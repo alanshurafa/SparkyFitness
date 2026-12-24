@@ -12,6 +12,7 @@ import { log } from '../../config/logging.js';
 import { setMockDataContext } from '../../utils/mockDataContext.js';
 import { loadRawBundle, logRawResponse } from '../../utils/diagnosticLogger.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
+import { hasActiveGarminProvider } from '../../utils/activeGarminProvider.js';
 import { addDays, todayInZone } from '@workspace/shared';
 import intervalsDataProcessor, {
   IntervalsActivity,
@@ -175,21 +176,6 @@ async function intervalsPut(
 /** HTTP status of an Intervals.icu API error (0 when there is none). */
 export function intervalsErrorStatus(error: unknown): number {
   return (error as AxiosError)?.response?.status ?? 0;
-}
-
-async function hasActiveGarminProvider(userId: string): Promise<boolean> {
-  const client = await getSystemClient();
-  try {
-    const result = await client.query(
-      `SELECT 1 FROM external_data_providers
-       WHERE user_id = $1 AND provider_type = 'garmin' AND is_active = TRUE
-       LIMIT 1`,
-      [userId]
-    );
-    return (result.rowCount ?? 0) > 0;
-  } finally {
-    client.release();
-  }
 }
 
 /**

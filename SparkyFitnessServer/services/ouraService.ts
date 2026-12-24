@@ -6,6 +6,7 @@ import { isPermissionRejection } from './providerFetchResult.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { loadRawBundle } from '../utils/diagnosticLogger.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { hasActiveGarminProvider } from '../utils/activeGarminProvider.js';
 import { todayInZone, addDays, dayRangeToUtcRange } from '@workspace/shared';
 
 /**
@@ -56,6 +57,9 @@ async function syncOuraData(
     Math.min(endDateUtc.getTime(), Date.now())
   ).toISOString();
   const ouraDataSource = dataSource || 'oura';
+  // Worn beside a Garmin watch, the ring reports the same steps and workouts a
+  // second time, so those stay with Garmin while it is connected.
+  const garminActive = await hasActiveGarminProvider(userId);
   setMockDataContext({ dataSource, saveMockData });
   log(
     'info',
@@ -86,7 +90,8 @@ async function syncOuraData(
         await ouraDataProcessor.processOuraDailyActivity(
           userId,
           userId,
-          responses['raw_daily_activity'].data
+          responses['raw_daily_activity'].data,
+          garminActive
         );
       if (responses['raw_daily_readiness'])
         await ouraDataProcessor.processOuraDailyReadiness(
@@ -125,7 +130,7 @@ async function syncOuraData(
           responses['raw_heart_rate'].data,
           tz
         );
-      if (responses['raw_workouts'])
+      if (responses['raw_workouts'] && !garminActive)
         await ouraDataProcessor.processOuraWorkouts(
           userId,
           userId,
@@ -284,17 +289,19 @@ async function syncOuraData(
       'heart rate'
     );
     log('debug', `[ouraService] Fetching workouts for ${userId}...`);
-    const workoutsData = await safeFetch(
-      () =>
-        ouraIntegrationService.fetchWorkouts(
-          userId,
-          startDate,
-          inclusiveEndDate,
-          accessToken
-        ),
-      'workouts',
-      true
-    );
+    const workoutsData = garminActive
+      ? null
+      : await safeFetch(
+          () =>
+            ouraIntegrationService.fetchWorkouts(
+              userId,
+              startDate,
+              inclusiveEndDate,
+              accessToken
+            ),
+          'workouts',
+          true
+        );
     log('debug', `[ouraService] Processing fetched data for ${userId}...`);
     if (sleepData || dailySleepData)
       await ouraDataProcessor.processOuraSleep(
@@ -307,7 +314,8 @@ async function syncOuraData(
       await ouraDataProcessor.processOuraDailyActivity(
         userId,
         userId,
-        dailyActivityData.data
+        dailyActivityData.data,
+        garminActive
       );
     if (dailyReadinessData)
       await ouraDataProcessor.processOuraDailyReadiness(
