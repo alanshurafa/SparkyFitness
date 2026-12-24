@@ -18,6 +18,13 @@ import type {
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { log } from '../config/logging.js';
+import { isLinkLoggedEntry, loggedSideSql } from '../utils/exerciseLoadSql.js';
+import {
+  countDevices,
+  groupSameSessions,
+  sourceKey,
+} from '../utils/deviceSessions.js';
 
 /**
  * Links a workout logged in SparkyFitness or imported from Hevy to a session synced from a
@@ -28,6 +35,11 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
  * shared `calorie_link_id`. Only synced entries with a `source_id` can be
  * linked: a provider sync updates those in place and keeps the link, while an
  * entry without one is deleted and recreated by the next sync.
+ *
+ * The same link also joins the recordings several devices made of one workout
+ * (`linkSameSessionWorkouts`). That is done after each sync, not by the person,
+ * so such a link has no logged side and gives way when a workout is linked by
+ * hand.
  */
 
 export class CalorieLinkError extends Error {
@@ -158,6 +170,15 @@ function earliestWindow(
   return windowOf(earliest, fallbackTz, total);
 }
 
+/** SQL: the entry's link was made by hand, so it has a logged side. */
+function linkedByHandSql(entryAlias: string): string {
+  return `EXISTS (
+           SELECT 1 FROM exercise_entries logged
+           WHERE logged.user_id = ${entryAlias}.user_id
+             AND logged.calorie_link_id = ${entryAlias}.calorie_link_id
+             AND ${loggedSideSql('logged')})`;
+}
+
 const MATCH_RANK = { sets_within: 0, overlap: 1 } as const;
 
 async function getCalorieLinkSuggestions(
@@ -197,6 +218,7 @@ async function getCalorieLinkSuggestions(
              AND sibling.exercise_preset_entry_id = exercise_entries.exercise_preset_entry_id
              AND sibling.calorie_link_id IS NOT NULL
              AND sibling.calorie_link_id IS DISTINCT FROM $4::uuid
+             AND ${linkedByHandSql('sibling')}
          )
          AND entry_date = $2::date
          AND source IS NOT NULL AND lower(trim(source)) NOT IN ('manual', 'sparky')
@@ -204,7 +226,8 @@ async function getCalorieLinkSuggestions(
          AND source_id IS NOT NULL
          AND exercise_name IS DISTINCT FROM 'Active Calories'
          AND id <> ALL($3::uuid[])
-         AND (calorie_link_id IS NULL OR calorie_link_id = $4::uuid)
+         AND (calorie_link_id IS NULL OR calorie_link_id = $4::uuid
+           OR NOT ${linkedByHandSql('exercise_entries')})
        ORDER BY entry_time ASC NULLS LAST, sort_order ASC NULLS LAST, created_at ASC`,
       [userId, first.entry_date, workoutIds, linkId ?? null]
     );
@@ -298,6 +321,8 @@ async function clearLinkWithClient(
 interface LinkedCalorieRow {
   id: string;
   source: string | null;
+  duration_minutes?: number | null;
+  avg_heart_rate?: number | null;
   calories_burned: number;
   calories_applied: number | null;
   calorie_link_resolution: CalorieLinkResolution | null;
@@ -419,7 +444,9 @@ export async function lockCalorieLinkParticipantsWithClient(
 /**
  * After an ordinary edit changes an estimate, rewrite `calories_applied` on
  * both sides from the stored resolution. The link stays authoritative: a
- * calories_applied sent with the edit is not kept.
+ * calories_applied sent with the edit is not kept. When several devices are on
+ * the synced side, `countDevices` decides that side's figure and the others
+ * count nothing.
  */
 export async function reapplyCalorieLinkWithClient(
   client: PoolClient,
@@ -430,6 +457,8 @@ export async function reapplyCalorieLinkWithClient(
   const result = await client.query<LinkedCalorieRow>(
     `SELECT id,
             source,
+            duration_minutes::float8 AS duration_minutes,
+            avg_heart_rate::float8 AS avg_heart_rate,
             calories_burned::float8 AS calories_burned,
             calories_applied::float8 AS calories_applied,
             calorie_link_resolution
@@ -446,20 +475,29 @@ export async function reapplyCalorieLinkWithClient(
   if (!resolution) return;
   const manual = rows.filter((row) => isCalorieLinkWorkoutSource(row.source));
   const synced = rows.filter((row) => !isCalorieLinkWorkoutSource(row.source));
-  if (manual.length === 0 || synced.length === 0) return;
+  if (synced.length === 0) return;
 
   const estimates = manual.map((row) => Number(row.calories_burned) || 0);
-  const resolved = resolveLinkedCalories({
-    manualTotal: estimates.reduce((sum, value) => sum + value, 0),
-    syncedTotal: synced.reduce(
-      (sum, row) => sum + (Number(row.calories_burned) || 0),
-      0
-    ),
-    resolution,
-    customCalories:
-      customCalories ??
-      manual.reduce((sum, row) => sum + (Number(row.calories_applied) || 0), 0),
-  });
+  const device = countDevices(synced);
+  const deviceEstimates = device.main.map(
+    (row) => Number(row.calories_burned) || 0
+  );
+  const resolved =
+    manual.length === 0
+      ? { manualCounted: null, syncedCounted: null }
+      : resolveLinkedCalories({
+          manualTotal: estimates.reduce((sum, value) => sum + value, 0),
+          syncedTotal:
+            device.calories ??
+            deviceEstimates.reduce((sum, value) => sum + value, 0),
+          resolution,
+          customCalories:
+            customCalories ??
+            manual.reduce(
+              (sum, row) => sum + (Number(row.calories_applied) || 0),
+              0
+            ),
+        });
   const applied =
     resolved.manualCounted === null
       ? manual.map(() => null)
@@ -473,12 +511,25 @@ export async function reapplyCalorieLinkWithClient(
       [row.id, userId, applied[index] ?? null]
     );
   }
-  for (const row of synced) {
+  const deviceApplied =
+    resolved.syncedCounted === null && device.calories !== null
+      ? distributeCountedCalories(deviceEstimates, device.calories)
+      : device.main.map(() => resolved.syncedCounted);
+  const syncedWrites: Array<[string, number | null]> = [
+    ...device.main.map((row, index): [string, number | null] => [
+      row.id,
+      deviceApplied[index] ?? null,
+    ]),
+    ...device.others.map((row): [string, number | null] => [row.id, 0]),
+  ];
+  for (const [id, value] of syncedWrites) {
+    // Every sync comes through here; an unchanged figure is not an edit.
     await client.query(
       `UPDATE exercise_entries
        SET calories_applied = $3, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2`,
-      [row.id, userId, resolved.syncedCounted]
+       WHERE id = $1 AND user_id = $2
+         AND calories_applied IS DISTINCT FROM $3::numeric`,
+      [id, userId, value]
     );
   }
 }
@@ -560,6 +611,7 @@ async function setCalorieLink(
   body: SetCalorieLinkRequest
 ): Promise<SetCalorieLinkResponse> {
   const client = await getClient(userId, actingUserId);
+  let day: string | undefined;
   try {
     await client.query('BEGIN');
     await lockCalorieLinkParticipantsWithClient(client, userId, [
@@ -594,6 +646,26 @@ async function setCalorieLink(
           )
         ).rows as SyncedEntryRow[])
       : [picked];
+    // A link that only joins devices gives way to one made by hand. The other
+    // devices' recordings are joined to the new link after the commit.
+    for (const deviceLinkId of new Set(
+      syncedRows.map((row) => row.calorie_link_id)
+    )) {
+      if (!deviceLinkId || deviceLinkId === existingLinkId) continue;
+      const sides: { rows: { source: string | null }[] } = await client.query(
+        `SELECT source FROM exercise_entries
+         WHERE user_id = $1 AND calorie_link_id = $2::uuid`,
+        [userId, deviceLinkId]
+      );
+      if (
+        sides.rows.length === 0 ||
+        sides.rows.some((row) => isCalorieLinkWorkoutSource(row.source))
+      )
+        continue;
+      await clearLinkWithClient(client, userId, deviceLinkId);
+      for (const row of syncedRows)
+        if (row.calorie_link_id === deviceLinkId) row.calorie_link_id = null;
+    }
     const workoutIds = new Set(workout.map((row) => row.id));
     if (
       syncedRows.length === 0 ||
@@ -673,6 +745,7 @@ async function setCalorieLink(
       );
     }
     await client.query('COMMIT');
+    day = workout[0]?.entry_date;
     return {
       applied: workout.map((row, index) => ({
         entry_id: row.id,
@@ -684,6 +757,7 @@ async function setCalorieLink(
     throw error;
   } finally {
     client.release();
+    if (day) await linkSameSessionWorkouts(userId, day, day);
   }
 }
 
@@ -693,6 +767,7 @@ async function clearCalorieLink(
   entryId: string
 ): Promise<void> {
   const client = await getClient(userId, actingUserId);
+  let day: string | undefined;
   try {
     await client.query('BEGIN');
     await lockCalorieLinkParticipantsWithClient(client, userId, [entryId]);
@@ -703,11 +778,154 @@ async function clearCalorieLink(
     }
     await clearLinkWithClient(client, userId, linkId);
     await client.query('COMMIT');
+    day = workout[0]?.entry_date;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
+    if (day) await linkSameSessionWorkouts(userId, day, day);
+  }
+}
+
+interface DeviceRow extends SyncedEntryRow {
+  linked_by_hand: boolean;
+}
+
+/**
+ * Joins the recordings different devices made of one workout, so it counts
+ * once while each device's entry keeps its own data. Runs after every write of
+ * synced workouts, for the days that write covered, and gives the same result
+ * whichever device arrived first. Recordings are matched by their clock times,
+ * so an entry without a start time stays on its own, and so does one whose
+ * counted calories the person set by hand. A failure is logged and never fails
+ * the sync: the next one tries again.
+ */
+export async function linkSameSessionWorkouts(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<void> {
+  try {
+    const tz = await loadUserTimezone(userId);
+    const client: PoolClient = await getClient(userId);
+    try {
+      const load = async (): Promise<DeviceRow[]> =>
+        (
+          await client.query<DeviceRow>(
+            `SELECT ${ENTRY_COLUMNS}${SYNCED_EXTRA_COLUMNS},
+                    ${linkedByHandSql('exercise_entries')} AS linked_by_hand
+             FROM exercise_entries
+             WHERE user_id = $1 AND entry_date BETWEEN $2::date AND $3::date
+               AND exercise_name IS DISTINCT FROM 'Active Calories'
+             ORDER BY entry_date, entry_time NULLS LAST, id`,
+            [userId, startDate, endDate]
+          )
+        ).rows.filter(
+          (row) =>
+            !isLinkLoggedEntry(row.source, false) &&
+            (row.calorie_link_id !== null || row.calories_applied === null)
+        );
+      const found = await load();
+      const sources = new Set(found.map((row) => sourceKey(row.source)));
+      if (sources.size < 2 && !found.some((row) => row.calorie_link_id)) return;
+
+      await client.query('BEGIN');
+      await lockCalorieLinkParticipantsWithClient(
+        client,
+        userId,
+        found.map((row) => row.id)
+      );
+      await joinDeviceSessionsWithClient(client, userId, await load(), tz);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    log(
+      'error',
+      `Could not match workouts recorded by several devices for user ${userId}, ${startDate} to ${endDate}: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+}
+
+async function joinDeviceSessionsWithClient(
+  client: PoolClient,
+  userId: string,
+  rows: DeviceRow[],
+  tz: string
+): Promise<void> {
+  // A synced strength workout is several entries under one session id.
+  const sessions = new Map<string, DeviceRow[]>();
+  for (const row of rows) {
+    const key = row.exercise_preset_entry_id ?? row.id;
+    sessions.set(key, [...(sessions.get(key) ?? []), row]);
+  }
+  const recordings = [...sessions.values()].flatMap((entries) => {
+    const head = entries[0]!;
+    const window =
+      entries.length > 1 ? earliestWindow(entries, tz) : windowOf(head, tz);
+    return window
+      ? [{ day: head.entry_date, source: head.source, entries, ...window }]
+      : [];
+  });
+
+  const plans: Array<{ linkId: string; byHand: boolean; rows: DeviceRow[] }> =
+    [];
+  for (const group of groupSameSessions(recordings)) {
+    const members = group.flatMap((recording) => recording.entries);
+    const byHand = new Set(
+      members
+        .filter((row) => row.linked_by_hand)
+        .map((row) => row.calorie_link_id!)
+    );
+    // Linked by hand to two different workouts: the person said they differ.
+    if (byHand.size > 1) continue;
+    const linkId =
+      [...byHand][0] ??
+      members.find((row) => row.calorie_link_id)?.calorie_link_id ??
+      randomUUID();
+    plans.push({ linkId, byHand: byHand.size === 1, rows: members });
+  }
+
+  // Undo device links that no longer describe one session, such as after a
+  // recording was removed or its times were corrected.
+  const deviceLinks = new Set(
+    rows.flatMap((row) =>
+      row.calorie_link_id && !row.linked_by_hand ? [row.calorie_link_id] : []
+    )
+  );
+  for (const linkId of deviceLinks) {
+    const plan = plans.find((candidate) => candidate.linkId === linkId);
+    const linked = rows.filter((row) => row.calorie_link_id === linkId);
+    if (plan && linked.every((row) => plan.rows.includes(row))) continue;
+    await clearLinkWithClient(client, userId, linkId);
+    for (const row of linked) row.calorie_link_id = null;
+  }
+
+  for (const plan of plans) {
+    const joining = plan.rows.filter(
+      (row) => row.calorie_link_id !== plan.linkId
+    );
+    if (joining.length > 0) {
+      // `higher` says that the side with a figure is the one that counts, which
+      // holds for devices whatever `countDevices` picked.
+      const resolution = plan.byHand
+        ? plan.rows.find((row) => row.calorie_link_id === plan.linkId)!
+            .calorie_link_resolution
+        : 'higher';
+      await client.query(
+        `UPDATE exercise_entries
+         SET calorie_link_id = $3::uuid, calorie_link_resolution = $4,
+             updated_at = NOW()
+         WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+        [userId, joining.map((row) => row.id), plan.linkId, resolution]
+      );
+    }
+    await reapplyCalorieLinkWithClient(client, userId, plan.linkId);
   }
 }
 

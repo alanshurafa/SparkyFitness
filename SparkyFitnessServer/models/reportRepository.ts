@@ -23,6 +23,7 @@ import { CHECK_IN_SOURCES_SQL } from './measurementSourceRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
+  coveredByOtherDeviceSql,
   effectiveLinkSql,
   isLinkLoggedEntry,
 } from '../utils/exerciseLoadSql.js';
@@ -1158,6 +1159,7 @@ async function getTrainingLoadSessions(
          WHERE ee.user_id = $1
            AND ee.entry_date BETWEEN $2 AND $3
            AND ee.exercise_name != 'Active Calories'
+           AND NOT ${coveredByOtherDeviceSql('ee')}
        ) sessions
        WHERE duration_minutes > 0
        ORDER BY entry_date ASC`,
@@ -1792,6 +1794,7 @@ async function getRunCandidates(
          AND ee.distance > 0
          AND ee.duration_minutes > 0
          AND ee.exercise_name != 'Active Calories'
+         AND NOT ${coveredByOtherDeviceSql('ee', 'distance')}
        ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );

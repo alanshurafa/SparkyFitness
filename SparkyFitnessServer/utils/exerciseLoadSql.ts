@@ -236,6 +236,38 @@ export function coveredByLinkedSyncSql(
 }
 
 /**
+ * True for a synced entry whose workout another device also recorded, when that
+ * other recording is the one that counts (`linkSameSessionWorkouts`). Sums and
+ * lists of workouts leave it out. With `column`, only when the counted
+ * recording has a value there, so a figure that a single device measured is
+ * kept. The counted device is the one with a figure in `calories_applied`; when
+ * the logged side of a link counts, no device has one and the first by name
+ * stands for them.
+ */
+export function coveredByOtherDeviceSql(
+  entryAlias: string,
+  column?: 'distance' | 'duration_minutes' | 'steps' | 'elevation_gain_meters'
+): string {
+  const e = entryAlias;
+  const own = normalizedSourceSql(e);
+  const other = normalizedSourceSql('device');
+  return `(${e}.calorie_link_id IS NOT NULL AND NOT ${loggedSideSql(e)} AND EXISTS (
+            SELECT 1 FROM public.exercise_entries device
+            WHERE device.user_id = ${e}.user_id
+              AND device.calorie_link_id = ${e}.calorie_link_id
+              AND NOT ${loggedSideSql('device')}
+              AND ${other} <> ${own}
+            GROUP BY ${other}
+            HAVING (BOOL_OR(device.calories_applied IS DISTINCT FROM 0), ${own}) >
+                   ((SELECT BOOL_OR(same.calories_applied IS DISTINCT FROM 0)
+                     FROM public.exercise_entries same
+                     WHERE same.user_id = ${e}.user_id
+                       AND same.calorie_link_id = ${e}.calorie_link_id
+                       AND ${normalizedSourceSql('same')} = ${own}), ${other})
+              ${column ? `AND SUM(device.${column}) > 0` : ''}))`;
+}
+
+/**
  * Subquery listing the counted workout sessions of the entries `whereSql`
  * selects (alias `e`), one row per session with its `entry_date`. Active
  * Calories rows are left out before grouping.

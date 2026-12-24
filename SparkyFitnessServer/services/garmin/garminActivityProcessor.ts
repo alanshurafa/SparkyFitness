@@ -15,6 +15,7 @@ import {
 } from '../../models/syncedWorkoutSessionRepository.js';
 import { todayInZone } from '@workspace/shared';
 import { getOrCreateGarminExercise } from './garminExerciseMapper.js';
+import { linkSameSessionWorkouts } from '../exerciseCalorieLinkService.js';
 import {
   extractGarminLaps,
   extractGarminGpsPoints,
@@ -349,6 +350,8 @@ export async function processActivitiesAndWorkouts(
   } finally {
     client.release();
   }
+
+  await linkSameSessionWorkouts(userId, startDate, endDate);
 
   // Workout definitions are library rows written outside the transaction, so
   // a failure here must not roll back the activities committed above. Each

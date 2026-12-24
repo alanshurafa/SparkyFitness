@@ -7,7 +7,13 @@ import { getSystemClient } from '../db/poolManager.js';
 import { loadRawBundle } from '../utils/diagnosticLogger.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { hasActiveGarminProvider } from '../utils/activeGarminProvider.js';
-import { todayInZone, addDays, dayRangeToUtcRange } from '@workspace/shared';
+import { linkSameSessionWorkouts } from './exerciseCalorieLinkService.js';
+import {
+  todayInZone,
+  addDays,
+  dayRangeToUtcRange,
+  instantToDay,
+} from '@workspace/shared';
 
 /**
  * Orchestrate a full Oura data sync for a user
@@ -57,8 +63,7 @@ async function syncOuraData(
     Math.min(endDateUtc.getTime(), Date.now())
   ).toISOString();
   const ouraDataSource = dataSource || 'oura';
-  // Worn beside a Garmin watch, the ring reports the same steps and workouts a
-  // second time, so those stay with Garmin while it is connected.
+  // Worn beside a Garmin watch, the ring counts the same steps a second time.
   const garminActive = await hasActiveGarminProvider(userId);
   setMockDataContext({ dataSource, saveMockData });
   log(
@@ -130,12 +135,25 @@ async function syncOuraData(
           responses['raw_heart_rate'].data,
           tz
         );
-      if (responses['raw_workouts'] && !garminActive)
+      if (responses['raw_workouts'])
         await ouraDataProcessor.processOuraWorkouts(
           userId,
           userId,
           responses['raw_workouts'].data,
           tz
+        );
+      const replayedDays = (responses['raw_workouts']?.data ?? [])
+        .map((workout: { start_datetime: string }) =>
+          new Date(workout.start_datetime).getTime()
+        )
+        .filter((ms: number) => Number.isFinite(ms))
+        .map((ms: number) => instantToDay(ms, tz))
+        .sort();
+      if (replayedDays.length > 0)
+        await linkSameSessionWorkouts(
+          userId,
+          replayedDays[0],
+          replayedDays[replayedDays.length - 1]
         );
       // A replay fetches nothing new, so it leaves last_sync_at alone: moving it
       // would make the scheduler skip the next live daily sync.
@@ -289,19 +307,17 @@ async function syncOuraData(
       'heart rate'
     );
     log('debug', `[ouraService] Fetching workouts for ${userId}...`);
-    const workoutsData = garminActive
-      ? null
-      : await safeFetch(
-          () =>
-            ouraIntegrationService.fetchWorkouts(
-              userId,
-              startDate,
-              inclusiveEndDate,
-              accessToken
-            ),
-          'workouts',
-          true
-        );
+    const workoutsData = await safeFetch(
+      () =>
+        ouraIntegrationService.fetchWorkouts(
+          userId,
+          startDate,
+          inclusiveEndDate,
+          accessToken
+        ),
+      'workouts',
+      true
+    );
     log('debug', `[ouraService] Processing fetched data for ${userId}...`);
     if (sleepData || dailySleepData)
       await ouraDataProcessor.processOuraSleep(
@@ -363,6 +379,7 @@ async function syncOuraData(
         tz
       );
       workoutsFailed = failed;
+      await linkSameSessionWorkouts(userId, startDate, inclusiveEndDate);
     }
     if (failedRequiredFetches.length === 0 && workoutsFailed === 0) {
       await updateLastSyncAt(userId);

@@ -25,6 +25,7 @@ import {
   bodyWeightJoinSql,
   countedSessionsSql,
   coveredByLinkedSyncSql,
+  coveredByOtherDeviceSql,
   workoutEntryPredicateSql,
 } from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
@@ -2693,7 +2694,8 @@ async function deleteExerciseEntriesByEntrySourceAndDate(
 // `entry_count` counts workout sessions (countedSessionsSql); a device's daily
 // "Active Calories" row is not one, but the day keeps its row so its calories
 // stay visible. Duration, distance and steps leave out a logged entry whose
-// linked synced partner has that value (coveredByLinkedSyncSql). SUM over the
+// linked synced partner has that value (coveredByLinkedSyncSql), and a second
+// device's recording of the same workout (coveredByOtherDeviceSql). SUM over the
 // integer `steps` column is a bigint, which node-pg returns as a string, so it
 // is cast; the numeric sums already parse to numbers (db/poolManager.ts).
 async function getDailyExerciseTotalsRange(
@@ -2712,12 +2714,15 @@ async function getDailyExerciseTotalsRange(
        )
        SELECT ee.entry_date,
               COALESCE(MAX(sd.sessions), 0)::int AS entry_count,
-              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'duration_minutes')} THEN 0
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'duration_minutes')}
+                         OR ${coveredByOtherDeviceSql('ee', 'duration_minutes')} THEN 0
                        ELSE COALESCE(ee.duration_minutes, 0) END) AS duration_minutes,
               SUM(COALESCE(ee.calories_applied, ee.calories_burned, 0)) AS calories_burned,
-              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'distance')} THEN 0
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'distance')}
+                         OR ${coveredByOtherDeviceSql('ee', 'distance')} THEN 0
                        ELSE COALESCE(ee.distance, 0) END) AS distance,
-              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'steps')} THEN 0
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'steps')}
+                         OR ${coveredByOtherDeviceSql('ee', 'steps')} THEN 0
                        ELSE COALESCE(ee.steps, 0) END)::float8 AS steps
        FROM exercise_entries ee
        LEFT JOIN session_days sd ON sd.entry_date = ee.entry_date
@@ -2752,6 +2757,7 @@ async function getWorkoutDayCounts(
        WHERE user_id = $1
          AND entry_date BETWEEN $2 AND $3
          AND exercise_name IS DISTINCT FROM 'Active Calories'
+         AND NOT ${coveredByOtherDeviceSql('exercise_entries')}
        GROUP BY entry_date
        ORDER BY entry_date ASC`,
       [userId, startDate, endDate]

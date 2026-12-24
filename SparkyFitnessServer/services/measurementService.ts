@@ -1,3 +1,4 @@
+import { linkSameSessionWorkouts } from './exerciseCalorieLinkService.js';
 import { log } from '../config/logging.js';
 import { CustomCategoryExistsError } from '../utils/errors.js';
 import { getClient } from '../db/poolManager.js';
@@ -314,6 +315,7 @@ async function processHealthData(
   const skipped = [];
   const tzMetadataByType = {};
   const tzFallbackByType = {};
+  const workoutDays = new Set<string>();
   // Loaded at most once per batch and shared across every sleep session so we don't
   // re-query the user profile per record. Lazy so non-sleep syncs pay nothing.
   let sleepContext:
@@ -457,6 +459,8 @@ async function processHealthData(
       tzFallbackByType[entryType] = (tzFallbackByType[entryType] || 0) + 1;
     }
     const parsedDate = resolved.parsedDate;
+    if (type === 'ExerciseSession' || type === 'Workout')
+      workoutDays.add(parsedDate);
     const entryTimestamp = resolved.entryTimestamp;
     const entryHour = resolved.entryHour;
     // Dispatch to the type's handler (see healthDataHandlers.ts); types
@@ -566,6 +570,10 @@ async function processHealthData(
       'DEBUG',
       `[processHealthData] Timezone metadata present by type: ${details}`
     );
+  }
+  if (workoutDays.size > 0) {
+    const days = [...workoutDays].sort();
+    await linkSameSessionWorkouts(userId, days[0]!, days[days.length - 1]!);
   }
   // Per-record error contract: the request succeeded even if individual
   // records did not, so per-record failures are reported in the body rather

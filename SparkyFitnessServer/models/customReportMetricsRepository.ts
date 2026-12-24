@@ -6,7 +6,10 @@ import {
   type PlannedEntryRowInput,
 } from '@workspace/shared';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
-import { workoutEntryPredicateSql } from '../utils/exerciseLoadSql.js';
+import {
+  coveredByOtherDeviceSql,
+  workoutEntryPredicateSql,
+} from '../utils/exerciseLoadSql.js';
 import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
@@ -527,7 +530,13 @@ export async function getExerciseMetricDays(
   to: string
 ): Promise<DaySeries> {
   const workoutFilter =
-    metric === 'workoutCount' ? `AND ${workoutEntryPredicateSql('e')}` : '';
+    metric === 'workoutCount'
+      ? `AND ${workoutEntryPredicateSql('e')} AND NOT ${coveredByOtherDeviceSql('e')}`
+      : metric === 'exerciseDistance'
+        ? `AND NOT ${coveredByOtherDeviceSql('e', 'distance')}`
+        : metric === 'elevationGain'
+          ? `AND NOT ${coveredByOtherDeviceSql('e', 'elevation_gain_meters')}`
+          : '';
   const rows = await query<{
     day: string;
     value: Numeric | null;

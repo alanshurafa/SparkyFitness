@@ -55,6 +55,9 @@ vi.mock('../models/workoutTelemetryRepository.js', () => ({
   _bulkInsertExerciseEntryHrZonesWithClient: vi.fn(),
   _replaceExerciseEntryHrZonesWithClient: vi.fn(),
 }));
+vi.mock('../services/exerciseCalorieLinkService.js', () => ({
+  linkSameSessionWorkouts: vi.fn(),
+}));
 vi.mock('../services/garmin/garminExerciseMapper.js', () => ({
   getOrCreateGarminExercise: vi
     .fn()

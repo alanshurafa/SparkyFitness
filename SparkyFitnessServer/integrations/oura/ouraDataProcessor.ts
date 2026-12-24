@@ -335,9 +335,10 @@ async function processOuraSleep(
 }
 
 /**
- * With `garminActive` the day's steps are left to the watch: a day keeps the
- * highest total any source sent, so a ring that counted more would replace
- * Garmin's total for good.
+ * A day holds one step total and keeps the highest any source sent, so a ring
+ * that counted more would replace the watch's total for good. Worn beside a
+ * Garmin watch (`garminActive`), the ring's steps are stored as their own
+ * reading instead.
  */
 async function processOuraDailyActivity(
   userId: string,
@@ -386,6 +387,11 @@ async function processOuraDailyActivity(
         unit: 'kcal',
       },
       { categoryName: 'Activity Score', value: activity.score, unit: 'score' },
+      {
+        categoryName: 'Oura Steps',
+        value: garminActive ? activity.steps : null,
+        unit: 'steps',
+      },
     ];
     for (const metric of dailyMetrics) {
       if (metric.value === undefined || metric.value === null) continue;
@@ -797,6 +803,7 @@ async function processOuraWorkouts(
       }
       const durationMinutes = Math.round(durationSeconds / 60);
       const entryDate = instantToDay(startMs, timezone);
+      const { hour, minute } = instantHourMinute(startMs, timezone);
       const caloriesBurned = workout.calories || 0;
       const noteParts = [`Logged from Oura workout: ${exerciseName}.`];
       if (workout.distance) {
@@ -814,6 +821,8 @@ async function processOuraWorkouts(
         duration_minutes: durationMinutes,
         calories_burned: caloriesBurned,
         entry_date: entryDate,
+        entry_time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+        record_timezone: timezone,
         notes: noteParts.join(' '),
         // Oura reports metres; the column is kilometres.
         distance: workout.distance
